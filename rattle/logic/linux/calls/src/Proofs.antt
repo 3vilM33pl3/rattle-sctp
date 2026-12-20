@@ -36,7 +36,7 @@ unfolding number numbers Checks.flagsBut Checks.fraction Checks.twice Checks.out
     Rows.descriptors Rows.storage Rows.fileLocks Rows.fcntls Rows.terminalIoctls Rows.fileIoctls
     Rows.deviceIoctls Rows.queries Rows.quotas Rows.changes Rows.events Rows.mounts Rows.interfaces
     Rows.sendFlags Rows.recvFlagBits Rows.recvFlags Rows.recvTruncFlags Rows.sockets Rows.upTo
-    Rows.socketOptions Rows.options Rows.timers Rows.hangs Rows.waits Rows.signals Rows.identity
+    Rows.socketOptions Rows.sctpSetOptions Rows.options Rows.timers Rows.hangs Rows.waits Rows.signals Rows.identity
     Rows.namespaces Rows.prctls Rows.scheduling Rows.memory Rows.systemV Rows.messageQueues
     Rows.usage Rows.limits Rows.keys Rows.Signature-external Rows.Signature-find
     Signature.Result-prompt Signature.Result-cutErrors Signature.Param-core Signature.Param-truncate

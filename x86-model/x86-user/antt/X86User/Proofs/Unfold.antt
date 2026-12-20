@@ -532,6 +532,7 @@ unfolding
   X86User.Linux.External.Rows.sockets
   X86User.Linux.External.Rows.upTo
   X86User.Linux.External.Rows.socketOptions
+  X86User.Linux.External.Rows.sctpSetOptions
   X86User.Linux.External.Rows.options
   X86User.Linux.External.Rows.timers
   X86User.Linux.External.Rows.hangs
