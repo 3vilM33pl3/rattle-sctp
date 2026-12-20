@@ -48,3 +48,64 @@ alternate path count = cond (ltb (path + 1) count) (path + 1) 0
 pub different_path : (path count : ℕ) → path < count → 1 < count →
     (alternate path count < count) × (alternate path count ≡ path → ⊥)
 different_path path count valid multi = grind
+
+-- RFC 9260 §§6.3.1 C2–C7, G1 and 16. Integer milliseconds and G = 1.
+-- Estimate the variation from the OLD smoothed value.
+abbrev pub smooth : ℕ → ℕ → ℕ
+smooth old sample = cond (eqb old 0) (max 1 sample) ((old * 7 + max 1 sample) / 8)
+
+abbrev pub variation : ℕ → ℕ → ℕ → ℕ
+variation old var sample =
+    let observed = max 1 sample in
+    let delta = (old - observed) + (observed - old) in
+    max 1 (cond (eqb old 0) (observed / 2) ((var * 3 + delta) / 4))
+
+abbrev pub timeout : ℕ → ℕ → ℕ
+timeout delay var = min 60000 (max 1000 (delay + var * 4))
+
+pub smooth_between : (old sample : ℕ) → 0 < old → 0 < sample →
+    (min old sample ≤ smooth old sample) × (smooth old sample ≤ max old sample)
+smooth_between old sample measured positive = grind
+
+-- RFC 9260 §§7.2.1, 7.2.3. Sizes outside the representable range
+-- saturate in the executable API. Normal path sizes need no saturation.
+abbrev pub cap : ℕ → ℕ
+cap n = min n (2 ^ 32 - 1)
+
+abbrev pub startup : ℕ → Bool → ℕ
+startup mtu ipv4 = min (4 * mtu) (max (2 * mtu) (cond ipv4 4404 4344))
+
+abbrev pub threshold : ℕ → ℕ → ℕ
+threshold cwnd mtu = max (cwnd / 2) (4 * mtu)
+
+pub start_bounds : (mtu : ℕ) (ipv4 : Bool) → mtu ≤ 65535 →
+    (2 * mtu ≤ cap (startup mtu ipv4)) × (cap (startup mtu ipv4) ≤ 4 * mtu)
+start_bounds mtu ipv4 valid = grind
+
+pub threshold_floor : (window mtu : ℕ) → mtu ≤ 65535 →
+    4 * mtu ≤ cap (threshold window mtu)
+threshold_floor window mtu valid = grind
+
+-- RFC 9260 §§7.2.1–7.2.2, outside Fast Recovery. L = 1. flight is
+-- the size BEFORE the ACK. Release all CA credit on a drained flight.
+abbrev pub growth : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+growth window limit partial flight acked mtu =
+    cond (ltb flight window) 0
+      (cond (leb window limit) (min acked mtu)
+         (cond (leb window (partial + acked)) mtu 0))
+
+abbrev pub retained : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+retained window limit partial flight acked =
+    cond (leb flight acked) 0
+      (cond (leb window limit) 0
+         (cond (ltb flight window) (min window (partial + acked))
+            (cond (leb window (partial + acked)) (cap (partial + acked - window)) (partial + acked))))
+
+pub underfilled : (window limit partial flight acked mtu : ℕ) → flight < window →
+    growth window limit partial flight acked mtu ≡ 0
+underfilled window limit partial flight acked mtu idle = grind
+
+pub ack_bound : (window limit partial flight acked mtu : ℕ) →
+    (growth window limit partial flight acked mtu ≤ mtu) ×
+    (window ≤ limit → growth window limit partial flight acked mtu ≤ acked)
+ack_bound window limit partial flight acked mtu = grind

@@ -36,3 +36,41 @@ fn backoff_and_rotation() {
     assert_eq!(next_path(2, 3), 0);
     assert_eq!(next_path(65535, 0), 0);
 }
+
+#[test]
+fn estimator_uses_previous_srtt_and_millisecond_floor() {
+    assert_eq!(update_rtt(0, 0, 0), (1, 1, 1000));
+    assert_eq!(update_rtt(0, 0, 400), (400, 200, 1200));
+    assert_eq!(update_rtt(400, 200, 800), (450, 250, 1450));
+    assert_eq!(update_rtt(800, 200, 400), (750, 250, 1750));
+    assert_eq!(update_rtt(20000, 30000, 20000), (20000, 22500, 60000));
+    assert_eq!(update_rtt(0xffffffff, 0xffffffff, 0xffffffff), (0xffffffff, 3221225471, 60000));
+}
+
+#[test]
+fn destination_windows() {
+    assert_eq!(initial_cwnd_for(1200, true), 4404);
+    assert_eq!(initial_cwnd(1200), 4344);
+    assert_eq!(initial_cwnd(600), 2400);
+    assert_eq!(initial_cwnd_for(4096, true), 8192);
+    assert_eq!(timeout_window(24000, 1200), (1200, 12000));
+    assert_eq!(timeout_window(4000, 1200), (1200, 4800));
+    assert_eq!(timeout_window(0xffffffff, 0xffffffff), (0xffffffff, 0xffffffff));
+}
+
+#[test]
+fn slow_start_requires_a_full_window_and_limits_growth() {
+    assert_eq!(increase(2000, 4800, 0, 1999, 800, 1200), (2000, 0));
+    assert_eq!(increase(2000, 4800, 0, 2000, 800, 1200), (2800, 0));
+    assert_eq!(increase(2000, 2000, 0, 2000, 2000, 1200), (3200, 0));
+    assert_eq!(increase(0xffffffff, 0xffffffff, 0, 0xffffffff, 20, 20), (0xffffffff, 0));
+}
+
+#[test]
+fn congestion_avoidance_keeps_only_unspent_credit() {
+    assert_eq!(increase(5000, 4800, 4000, 5000, 800, 1200), (5000, 4800));
+    assert_eq!(increase(5000, 4800, 4800, 5000, 800, 1200), (6200, 600));
+    assert_eq!(increase(5000, 4800, 4800, 4000, 800, 1200), (5000, 5000));
+    assert_eq!(increase(5000, 4800, 4800, 4000, 4000, 1200), (5000, 0));
+    assert_eq!(increase(5000, 4800, 4800, 5000, 5000, 1200), (6200, 0));
+}

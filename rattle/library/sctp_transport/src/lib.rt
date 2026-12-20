@@ -62,3 +62,77 @@ pub fn next_path(path: u16, count: u16) -> u16
 {
     if path as u32 + 1 < count as u32 { path + 1 } else { 0 }
 }
+
+/// RFC 9260 §§6.3.1 and 16. Returns (SRTT, RTTVAR, RTO) in milliseconds.
+/// Zero SRTT denotes the first measurement. Use only unambiguous samples
+/// from chunks never retransmitted, as required by Karn's rule C5.
+#[total]
+pub fn update_rtt(srtt: u32, variance: u32, sample: u32) -> (u32, u32, u32)
+    ensures smoothed { result.0 ≡ specs.smooth srtt sample }
+    ensures deviation { result.1 ≡ specs.variation srtt variance sample }
+    ensures timer { result.2 ≡ specs.timeout result.0 result.1 }
+    ensures bounds { (0 < result.0) × (0 < result.1) × (1000 ≤ result.2) × (result.2 ≤ 60000) }
+{
+    let observed = sample.max(1);
+    let (delay, raw) = if srtt == 0 {
+        (observed, observed / 2)
+    } else {
+        let delta = srtt.abs_diff(observed);
+        let delay = (srtt as u64 * 7 + observed as u64) / 8;
+        let raw = (variance as u64 * 3 + delta as u64) / 4;
+        (delay as u32, raw as u32)
+    };
+    let var = raw.max(1);
+    let timer = (delay as u64 + var as u64 * 4).max(1000).min(60000);
+    (delay, var, timer as u32)
+}
+
+/// RFC 9260 §7.2.1. Set the window separately for each destination.
+#[total]
+pub fn initial_cwnd_for(mtu: u32, ipv4: bool) -> u32
+    ensures { result ≡ specs.cap (specs.startup mtu ipv4) }
+{
+    let floor = if ipv4 { 4404 } else { 4344 };
+    mtu.saturating_mul(4).min(mtu.saturating_mul(2).max(floor))
+}
+
+/// RFC 9260 §7.2.1, IPv6. For IPv4 use initial_cwnd_for(mtu, true).
+#[total]
+pub fn initial_cwnd(mtu: u32) -> u32
+    ensures { result ≡ specs.cap (specs.startup mtu false) }
+{
+    initial_cwnd_for(mtu, false)
+}
+
+/// RFC 9260 §§6.3.3 E1 and 7.2.3. Returns (cwnd, ssthresh) for the
+/// expired path. Reset its partial_bytes_acked to zero at the same time.
+#[total]
+pub fn timeout_window(cwnd: u32, mtu: u32) -> (u32, u32)
+    ensures { result ≡ (mtu, specs.cap (specs.threshold cwnd mtu)) }
+{
+    (mtu, (cwnd / 2).max(mtu.saturating_mul(4)))
+}
+
+/// RFC 9260 §§7.2.1–7.2.2. Apply once per advancing SACK outside Fast
+/// Recovery. Returns (cwnd, partial_bytes_acked). Use padded chunk sizes.
+#[total]
+pub fn increase(cwnd: u32, ssthresh: u32, partial: u32, flight: u32, acked: u32, mtu: u32) -> (u32, u32)
+    ensures window { result.0 ≡ specs.cap (cwnd + specs.growth cwnd ssthresh partial flight acked mtu) }
+    ensures credit { result.1 ≡ specs.retained cwnd ssthresh partial flight acked }
+    ensures bounds { (cwnd ≤ result.0) × (result.0 ≤ cwnd + mtu) }
+{
+    if cwnd <= ssthresh {
+        let add = if flight >= cwnd { acked.min(mtu) } else { 0 };
+        return (cwnd.saturating_add(add), 0);
+    }
+    let total = partial as u64 + acked as u64;
+    let (window, credit) = if flight < cwnd {
+        (cwnd, total.min(cwnd as u64) as u32)
+    } else if total >= cwnd as u64 {
+        let left = (total - cwnd as u64).min(0xffffffff) as u32;
+        (cwnd.saturating_add(mtu), left)
+    } else {
+        (cwnd, total as u32)
+    };
+    (window, if flight <= acked { 0 } else { credit })
+}
