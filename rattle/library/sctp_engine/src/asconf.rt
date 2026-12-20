@@ -243,20 +243,22 @@ impl UdpAssociation {
         p.deadline = now.saturating_add(e.paths[p.path as usize].rto as u64);
     }
 
-    fn accept_result(&mut self, c: &[u8], now: u64) -> io::Result<()> {
+    fn accept_result(&mut self, c: &[u8], authenticated: bool, now: u64) -> io::Result<()> {
         let serial = word(c,4);
-        let Some(p) = &self.changes.pending else {
-            let next = self.changes.next.unwrap_or(self.endpoint.initial);
-            if serial == next || sctp::tsn_before(next,serial) {
-                // RFC 5061 §5.3 F0. An authenticated ACK for an unsent change.
+        let next = self.changes.next.unwrap_or(self.endpoint.initial);
+        let sent = self.changes.pending.as_ref().map(|p| p.serial);
+        let cause = ack_cause(c,serial);
+        match mobility::ack_action(authenticated,sent,serial,next,cause.is_some()) {
+            1 => {}
+            2 => {
                 let e = &mut self.endpoint;
                 e.finish(true);
                 e.emit(e.path,e.peer_tag,&chunk(6,0,&[0,0xa3,0,4]));
+                return Ok(());
             }
-            return Ok(());
-        };
-        if p.serial != serial { return Ok(()); }
-        let Some(cause) = ack_cause(c,serial) else { return Ok(()) };
+            _ => return Ok(()),
+        }
+        let cause = cause.unwrap();
         let mut p = self.changes.pending.take().unwrap();
         self.endpoint.reachable(p.path,now);
         let path = p.result.path;
@@ -316,11 +318,11 @@ impl UdpAssociation {
         }
     }
 
-    fn accept_request(&mut self, c: &[u8], path: u16, now: u64) {
+    fn accept_request(&mut self, c: &[u8], authenticated: bool, path: u16, now: u64) {
         let serial = word(c,4);
         let expected = self.changes.expected.unwrap_or(self.endpoint.peer_initial);
         let cached = self.changes.cached.as_ref().map_or(false,|item| item.0 == serial);
-        match mobility::request_action(true,expected,serial,cached) {
+        match mobility::request_action(authenticated,expected,serial,cached) {
             1 => {}
             2 => {
                 let saved = &self.changes.cached.as_ref().unwrap().1;
@@ -353,10 +355,15 @@ impl UdpAssociation {
         if !self.supports_asconf() || !e.established() || !e.path_confirmed(path) { return Ok(()); }
         let bytes = &self.buffer[..n];
         if packet::validate(bytes,e.local,e.peer) != Some(e.local_tag) { return Ok(()); }
-        let Some(verified) = e.auth.verify(bytes) else { return Ok(()) };
-        let c = verified.to_vec();
-        if c[0] == 193 { self.accept_request(&c,path,now); }
-        else { self.accept_result(&c,now)?; }
+        // validate has checked all chunk extents. Even a valid CRC and
+        // tag convey no authority to change the address set.
+        if n < 60 || (bytes[52] != 193 && bytes[52] != 128) { return Ok(()); }
+        let size = short(bytes,54) as usize;
+        if size < 8 || size > n-52 || size > 1200 { return Ok(()); }
+        let authenticated = e.auth.verify(bytes).is_some();
+        let c = bytes[52..52+size].to_vec();
+        if c[0] == 193 { self.accept_request(&c,authenticated,path,now); }
+        else { self.accept_result(&c,authenticated,now)?; }
         Ok(())
     }
 }
@@ -369,6 +376,12 @@ fn asconf_sequence_and_correlation() {
     assert_eq!(mobility::request_action(true,0,1,false),0);
     assert_eq!(mobility::request_action(false,0,0,false),0);
     assert_eq!(mobility::request_action(true,0,0,false),1);
+    assert_eq!(mobility::ack_action(false,None,0,0,true),0);
+    assert_eq!(mobility::ack_action(true,None,0,0xffffffff,true),2);
+    assert_eq!(mobility::ack_action(true,None,0xffffffff,0,true),0);
+    assert_eq!(mobility::ack_action(true,Some(0),1,1,true),0);
+    assert_eq!(mobility::ack_action(true,Some(0),0,1,false),0);
+    assert_eq!(mobility::ack_action(true,Some(0),0,1,true),1);
     assert_eq!(mobility::deletion(0,true),0xa0);
     assert_eq!(mobility::deletion(1,true),0xa2);
     assert_eq!(mobility::deletion(1,false),0);

@@ -45,7 +45,7 @@ fn cookie_is_bound_and_fresh() {
     b.input(&packet(100,200,22,&value), 0, 4);
     let (_, mut stale) = pair();
     stale.input(&echo.bytes, 0, 60003);
-    assert!(stale.take_packet().is_none() && !stale.established());
+    assert!(stale.take_packet().unwrap().bytes[12] == 9 && !stale.established());
     assert!(!b.established() && b.take_packet().is_none());
     b.input(&echo.bytes, 0, 5);
     assert!(b.established());
@@ -864,4 +864,33 @@ fn live_session_agrees_through_loss_drain_and_reflection() {
         check_session(&a,&b,&setup,&traffic,&ending);
         assert!(a.finished() && !a.failed() && b.finished() && !b.failed());
     }
+}
+
+#[test]
+fn expired_cookie_reports_only_after_binding() {
+    let (mut a,mut b) = pair();
+    a.open(0);
+    deliver(&mut a,&mut b,2);
+    deliver(&mut b,&mut a,3);
+    let echo = a.take_packet().unwrap();
+    let mut invalid = echo.bytes[12..].to_vec();
+    invalid[14] ^= 1;
+    b.input(&packet(100,200,22,&invalid),1,60003);
+    assert!(b.take_packet().is_none());
+    let mut bundled = echo.bytes[12..].to_vec();
+    bundled.extend_from_slice(&data(0xffffffff,0,0,0,3,b"must not arrive"));
+    b.input(&packet(100,200,22,&bundled),1,60003);
+    let error = b.take_packet().unwrap();
+    assert!(error.path == 0 && error.bytes == packet(200,100,11,&chunk(9,0,&[0,3,0,8,0,0,0,0])));
+    assert!(!b.established() && b.pop().is_none() && b.take_packet().is_none());
+    a.input(&error.bytes,0,60004);
+    assert!(a.failed() && a.finished());
+    let (mut up,_) = connected();
+    up.input(&error.bytes,0,60005);
+    assert!(up.established());
+    let original = (100,200,22,27);
+    for mismatch in [(101,200,22,27),(100,201,22,27),(100,200,23,27),(100,200,22,28)] {
+        assert_eq!(super::mobility::cookie_binding(true,2,60003,original,mismatch,0,2),0);
+    }
+    assert_eq!(super::mobility::cookie_binding(true,2,60002,original,original,0,2),1);
 }

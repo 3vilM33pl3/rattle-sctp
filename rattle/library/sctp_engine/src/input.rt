@@ -80,7 +80,13 @@ impl Endpoint {
                     self.emit(path, self.peer_tag, &chunk(5, 0, &c[4..]));
                 },
                 5 => self.on_heartbeat_ack(path,&c[4..],now),
-                9 => {}
+                // RFC 9260 §5.2.6 option 2. Report setup failure only
+                // for a complete Stale Cookie cause during COOKIE-ECHOED.
+                9 => if self.state() == state::COOKIE_ECHOED && c.len() == 12
+                    && short(c,4) == 3 && short(c,6) == 8 {
+                    self.finish(true);
+                    return;
+                },
                 192 => if self.supports_timed() && c.len() == 12 && self.state() >= state::ESTABLISHED {
                     self.rx.forward(word(c,4), short(c,8), short(c,10));
                     self.reply_sack(path, None);

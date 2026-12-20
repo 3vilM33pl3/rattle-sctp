@@ -4,7 +4,7 @@
 
 use super::{cookie, state, Endpoint, Receiver, PR, RESET};
 use super::packet::{ADDIP, UNSAFE_ADDIP, Offer, offer, init, chunk, put16, put32, short, word};
-use sctp_control::{valid_offer, negotiate, accept_cookie};
+use sctp_control::{valid_offer, negotiate};
 
 impl Endpoint {
     /// Register a bound address before association setup. Incoming address
@@ -110,10 +110,23 @@ impl Endpoint {
         let issued = ((word(b, 0) as u64) << 32) | word(b, 4) as u64;
         let end = b.len()-32;
         let valid = cookie::authentic(&self.key, &b[..end], &b[end..]);
-        if !accept_cookie(valid, issued, now, 60000) || short(b,8) != self.local || short(b,10) != self.peer
-            || word(b,12) != self.local_tag || word(b,16) != self.initial { return false; }
         let origin = word(b,40);
-        if origin as usize >= self.paths.len() { return false; }
+        let signed = (short(b,8),short(b,10),word(b,12),word(b,16));
+        let actual = (self.local,self.peer,tag,self.initial);
+        match super::mobility::cookie_binding(valid,issued,now,signed,actual,origin,self.paths.len()) {
+            1 => {}
+            2 => {
+                // RFC 9260 §§3.3.10.3 and 5.1.5. Reply only on the
+                // signed INIT ACK path. Omit the optional age estimate.
+                if self.state() == state::CLOSED && self.outbox.len() < 64 {
+                    let cause = chunk(9,0,&[0,3,0,8,0,0,0,0]);
+                    let bytes = super::packet::packet(self.local,self.peer,word(b,20),&cause);
+                    self.outbox.push(super::Datagram {path:origin as u16,bytes});
+                }
+                return false;
+            }
+            _ => return false,
+        }
         let o = Offer {
             tag: word(b,20), initial: word(b,24), window: word(b,28), outgoing: short(b,32),
             incoming: short(b,34), extensions: word(b,36) as u8, auth: b[44..end].to_vec(), cookie: Vec::new(),
