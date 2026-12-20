@@ -50,3 +50,50 @@ fn two_full_reverse_windows() {
     assert_eq!(replay(128, &events), (128, 128, 0));
     assert_eq!(replay(0, &events), (0, 0, 0));
 }
+
+#[test]
+fn live_receiver_matches_replay_across_wraparound() {
+    // All 5^4 schedules of four arbitrary arrivals or losses, including
+    // duplicates. Repair each gap and repeat the last fragment. Compare
+    // every prefix, not just the final cumulative ACK.
+    let origin = 0xfffffffeu32;
+    let bytes = b"ABCD";
+    for mut schedule in 0u32..625 {
+        let mut rx = sctp_delivery::Receiver::new(origin, 1);
+        let mut events = Vec::new();
+        let mut delivered = false;
+        for opportunity in 0u32..9 {
+            let i = if opportunity < 4 {
+                let choice = schedule % 5;
+                schedule /= 5;
+                choice
+            } else {
+                (opportunity - 4).min(3)
+            };
+            events.push((i, i < 4, if opportunity < 8 { 0 } else { 4 }));
+            if i < 4 {
+                let flags = if i == 0 { 2 } else if i == 3 { 1 } else { 0 };
+                let off = i as usize;
+                rx.receive(origin.wrapping_add(i), 0, 0, 9, flags, &bytes[off..off+1]);
+            }
+            let (acked, prefix, gaps) = replay(4, &events);
+            assert_eq!(rx.cumulative().wrapping_sub(origin.wrapping_sub(1)), prefix);
+            let mut reported = 0u64;
+            for (lo, hi) in rx.gaps() {
+                for position in lo..=hi {
+                    reported |= 1u64 << (position - 1);
+                }
+            }
+            assert_eq!(reported, gaps);
+            if prefix == 4 && !delivered {
+                let record = rx.pop().unwrap();
+                assert_eq!(record.sequence, Some(0));
+                assert_eq!(record.payload.as_slice(), bytes);
+                delivered = true;
+            }
+            assert!(rx.pop().is_none());
+            assert_eq!(acked, if opportunity < 8 { 0 } else { 4 });
+        }
+        assert!(delivered);
+    }
+}
