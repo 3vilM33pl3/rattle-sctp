@@ -1,0 +1,45 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- RFC 9260 §§1.6, 6.2 and 6.7. next is the TSN immediately following
+-- the cumulative ACK. Bit zero is the slot for next, bit one for next+1.
+from Prim.Native.Nat use bit_or, suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
+from native.Bits use test_bit, test_bit-zero, test_bit-div-two, test_bit-bit_or, test_bit-two-pow
+from native.Bool use eqb, leb, ltb
+from native.List use take, drop, take-append-drop
+from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev pub distance : ℕ → ℕ → ℕ
+distance next tsn = (tsn + 2 ^ 32 - next) % 2 ^ 32
+
+-- [0,64) names a free slot, 64 a duplicate and 65 an unsupported distance.
+-- Do not classify the antipode of the cumulative ACK as a duplicate.
+abbrev pub slot : ℕ → ℕ → ℕ
+slot mask d = cond (ltb d 64) (cond (test_bit mask d) 64 d)
+    (cond (leb (2 ^ 31) d) 64 65)
+
+abbrev pub mark : ℕ → ℕ → ℕ
+mark mask d = bit_or mask (2 ^ d)
+
+abbrev pub drain : ℕ → ℕ → ℕ × ℕ
+drain zero mask = (0, mask)
+drain (suc fuel) mask =
+    let tail = drain fuel (mask / 2) in
+    cond (eqb (mask % 2) 1) (tail.0 + 1, tail.1) (0, mask)
+
+pub drain_bound : (fuel mask : ℕ) → (drain fuel mask).0 ≤ fuel
+drain_bound zero mask = omega
+drain_bound (suc fuel) mask = grind (drain_bound fuel (mask / 2))
+
+pub drain_step : (fuel mask : ℕ) → 0 < fuel →
+    drain fuel mask ≡ cond (eqb (mask % 2) 1)
+        ((drain (fuel - 1) (mask / 2)).0 + 1, (drain (fuel - 1) (mask / 2)).1) (0, mask)
+drain_step zero mask positive = absurd omega
+drain_step (suc fuel) mask positive = grind_qf
+
+-- RFC 9260 §§6.5–6.6. Projection onto a single stream.
+abbrev pub ready : ℕ → ℕ → Bool → Bool
+ready expected ssn unordered = unordered || eqb expected ssn
+
+abbrev pub advance : ℕ → Bool → ℕ
+advance expected unordered = cond unordered expected ((expected + 1) % 65536)

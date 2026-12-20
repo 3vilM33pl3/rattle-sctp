@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Bounded receive side for classic SCTP DATA. See RFC 9260 §§6.2 and 6.5–6.9.
+
+ghost { from native.Bits use test_bit };
+
+/// RFC 9260 §1.6. Keep the subtraction in 32-bit serial space.
+#[total]
+fn distance(next: u32, tsn: u32) -> u32
+    ensures { result ≡ specs.distance next tsn }
+{
+    tsn.wrapping_sub(next)
+}
+
+#[total]
+fn recorded(mask: u64, offset: u32) -> bool
+    requires { offset < 64 }
+    ensures { result ≡ test_bit mask offset }
+{
+    (mask >> offset) % 2 == 1
+}
+
+/// RFC 9260 §§6.2 and 6.7. The 64 live slots are indexed from the next missing TSN.
+#[total]
+fn slot(mask: u64, offset: u32) -> u32
+    ensures { result ≡ specs.slot mask offset }
+    ensures free { result < 64 → (result ≡ offset) × (test_bit mask result ≡ false) }
+{
+    if offset < 64 {
+        if recorded(mask, offset) { 64 } else { offset }
+    } else if offset >= 0x80000000 {
+        64
+    } else {
+        65
+    }
+}
+
+#[total]
+fn mark(mask: u64, offset: u32) -> u64
+    requires { offset < 64 }
+    ensures { result ≡ specs.mark mask offset }
+{
+    mask | (1u64 << offset)
+}
+
+#[total]
+fn drain(fuel: u8, mask: u64) -> (u8, u64)
+    ensures { result ≡ specs.drain fuel mask }
+    ensures limit { result.0 ≤ fuel }
+{
+    if fuel == 0 || mask % 2 == 0 {
+        return (0, mask);
+    }
+    let (count, remaining) = drain(fuel - 1, mask / 2);
+    (count + 1, remaining)
+}
+
+#[total]
+fn ready(expected: u16, ssn: u16, unordered: bool) -> bool
+    ensures { result ≡ specs.ready expected ssn unordered }
+{
+    unordered || expected == ssn
+}
+
+#[total]
+fn advance(expected: u16, unordered: bool) -> u16
+    ensures { result ≡ specs.advance expected unordered }
+{
+    if unordered { expected } else { expected.wrapping_add(1) }
+}
