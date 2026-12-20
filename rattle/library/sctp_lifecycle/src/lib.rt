@@ -68,7 +68,7 @@ fn connected(tags: (u32,u32), pair: (u8,u8)) -> bool
 
 #[total]
 fn execute(tags: (u32,u32), n: u16, setup: &[(u8,u32,bool)],
-               traffic: &[(u32,bool,u32)], ending: &[(u8,u32,bool)]) -> ((u8,u8),(u32,u32,u64))
+           traffic: &[(u32,bool,u32)], ending: &[(u8,u32,bool)]) -> ((u8,u8),(u32,u32,u64))
     ensures exact { result ≡ specs.session tags n setup.now traffic.now ending.now }
 {
     let start = (state::transition(state::CLOSED,state::OPEN,false),state::CLOSED);
@@ -82,8 +82,8 @@ fn execute(tags: (u32,u32), n: u16, setup: &[(u8,u32,bool)],
     (control(tags,(phase,pair.1),ending),window)
 }
 
-ghost { from Rattle.sctp_exchange.specs use admissions, initial };
-
+ghost { from Rattle.sctp_exchange.specs use Event, admissions, initial, delivered, fair, notifications };
+ghost { from Rattle.sctp_delivery.specs use fragments };
 /// Control packets carry (kind, tag, bit). The bit is the result of all
 /// cookie checks for COOKIE ECHO and T for COMPLETE. An INIT ACK includes
 /// the preceding stateless INIT. Events in traffic use the exchange crate's
@@ -95,6 +95,21 @@ pub fn session(tags: (u32,u32), n: u16, setup: &[(u8,u32,bool)],
     ensures acknowledged {
         (i : ℕ) → i < result.1.0 →
         admissions n initial (specs.projected tags setup.now traffic.now) i ≡ 1
+    }
+    ensures delivery {
+        (bytes cuts : List ℕ) → n ≡ length (fragments bytes cuts) →
+        let es = specs.projected tags setup.now traffic.now in
+        (notifications n initial es ≤ 1)
+        × (delivered (fragments bytes cuts) es ≡ cond (eqb result.1.1 n) [ bytes ] [])
+    }
+    ensures progress {
+        (bytes cuts : List ℕ) (opening closing : specs.Noise) (rounds : List (List Event))
+        (lost : Bool) → n ≡ length (fragments bytes cuts) →
+        setup.now ≡ specs.establish tags opening → traffic.now ≡ fair n initial rounds →
+        ending.now ≡ specs.shutdown tags closing lost →
+        0 < tags.0 → 0 < tags.1 → n ≤ length rounds →
+        (result.0 ≡ (0,0)) × (result.1.0 ≡ n) × (result.1.1 ≡ n)
+        × (delivered (fragments bytes cuts) (specs.projected tags setup.now traffic.now) ≡ [ bytes ])
     }
     ensures graceful {
         result.0.0 ≡ 0 → (specs.Witness tags specs.start setup.now) × (result.1.0 ≡ n)

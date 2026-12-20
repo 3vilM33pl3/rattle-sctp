@@ -1,11 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-from Rattle.sctp_lifecycle.specs use closed, closing_order
+from Rattle.sctp_lifecycle.specs use closed, closing_order, lifecycle_safety, lifecycle_progress
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Rattle.sctp_lifecycle.crate.needs use
     session-returns-clause-graceful-goal,
     session-returns-clause-shutdown-goal,
+    session-returns-clause-delivery-goal, session-returns-clause-progress-goal,
     session-returns-clause-acknowledged-goal
 from Rattle.sctp_exchange.specs use acknowledged_once
 from Rattle.sctp_lifecycle.specs use refines, projected
@@ -25,3 +26,14 @@ session-returns-clause-acknowledged known i h =
     let a = known.args in
     acknowledged_once a.n (projected a.tags a.setup.now a.traffic.now) i
         (grind_qf (refines a.tags a.n a.setup.now a.traffic.now a.ending.now))
+
+pub session-returns-clause-delivery {𝓁} : session-returns-clause-delivery-goal {𝓁}
+session-returns-clause-delivery known bytes cuts count =
+    let a = known.args in
+    let safe = lifecycle_safety a.tags bytes cuts a.setup.now a.traffic.now a.ending.now in
+    rw (known.execute.ensures.exact,count) (safe.2,safe.3)
+
+pub session-returns-clause-progress {𝓁} : session-returns-clause-progress-goal {𝓁}
+session-returns-clause-progress known bytes cuts opening closing rounds lost count setup traffic ending a b enough =
+    rw (known.execute.ensures.exact,setup,traffic,ending,count)
+        (lifecycle_progress known.args.tags bytes cuts opening closing rounds lost a b (omega))
