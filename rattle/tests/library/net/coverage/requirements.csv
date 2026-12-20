@@ -333,8 +333,8 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/3.3.3.1.1/01,1778,MUST,unmapped,,,,
 9260/3.3.3.1.2/01,1788,SHOULD,unmapped,,,,
 9260/3.3.4/01,1810,MUST,partial,Validate SACK length against fixed header and entry counts,library/sctp_control/src/lib.rt#valid_sack,library/sctp_control/src/lib.rt#valid_sack:bounds,library/sctp_control/src/lib.rt#gates
-9260/3.3.4/02,1826,SHOULD,unmapped,,,,
-9260/3.3.4/03,1926,MUST,unmapped,,,,
+9260/3.3.4/02,1826,SHOULD,partial,Emit bounded contiguous gap runs from one bitmap,library/sctp_delivery/src/lib.rt#gaps,library/sctp_delivery/specs/Lib.antt#sack_exact,library/sctp_delivery/src/tests.rt#full_window_reversed_across_wrap
+9260/3.3.4/03,1926,MUST,partial,Form the cumulative TSN and gap fields from one receiver snapshot,library/sctp_engine/src/receipt.rt#report,library/sctp_engine/src/receipt.rt#report:cumulative,library/sctp_engine/src/tests.rt#data_gap_and_duplicate_sack
 9260/3.3.5/01,1955,SHOULD,unmapped,,,,
 9260/3.3.5/02,2001,SHOULD,unmapped,,,,
 9260/3.3.5/03,2009,MUST,unmapped,,,,
@@ -529,11 +529,11 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/6.1/02,3572,MUST,unmapped,,,,
 9260/6.1/03,3575,MUST NOT,partial,Limit payload to available receiver credit,library/sctp_window/src/lib.rt#credit,library/sctp_window/src/lib.rt#credit:fits,library/sctp_window/src/tests.rt#payload_accounts_for_padding_and_receiver_credit
 9260/6.1/04,3585,MUST,partial,Check congestion allowance before probing,library/sctp_transport/src/lib.rt#may_probe,library/sctp_transport/src/lib.rt#may_probe:unnamed,library/sctp_transport/src/tests.rt#flow_control_and_zero_window_probes
-9260/6.1/05,3586,SHOULD,unmapped,,,,
+9260/6.1/05,3586,SHOULD,partial,Block probes while the sender retains DATA,library/sctp_engine/src/sender.rt#pump,,library/sctp_engine/src/tests.rt#zero_window_does_not_consume_an_unassigned_tsn
 9260/6.1/06,3588,MUST,partial,Probe after waiting for a zero-window update,library/sctp_transport/src/lib.rt#may_probe,library/sctp_transport/src/lib.rt#may_probe:unnamed,library/sctp_engine/src/tests.rt#zero_window_does_not_consume_an_unassigned_tsn
 9260/6.1/07,3593,SHOULD NOT,unmapped,,,,
-9260/6.1/08,3597,SHOULD,unmapped,,,,
-9260/6.1/09,3599,SHOULD,unmapped,,,,
+9260/6.1/08,3597,SHOULD,partial,Wait an RTO before emitting a first probe,library/sctp_transport/src/lib.rt#may_probe,library/sctp_transport/src/lib.rt#may_probe:unnamed,library/sctp_engine/src/tests.rt#zero_window_does_not_consume_an_unassigned_tsn
+9260/6.1/09,3599,SHOULD,partial,Bound exponential timeout growth,library/sctp_transport/src/lib.rt#backoff,library/sctp_transport/specs/Lib.antt#bounded_backoff,library/sctp_transport/src/tests.rt#backoff_and_rotation
 9260/6.1/10,3600,SHOULD,unmapped,,,,
 9260/6.1/11,3604,MUST,unmapped,,,,
 9260/6.1/12,3609,MUST NOT,partial,Bound padded DATA plus current flight by congestion window,library/sctp_window/src/lib.rt#credit,library/sctp_window/src/lib.rt#credit:fits,library/sctp_window/src/tests.rt#payload_accounts_for_padding_and_receiver_credit
@@ -548,18 +548,18 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/6.1/21,3638,MAY,unmapped,,,,
 9260/6.1/22,3648,SHOULD,unmapped,,,,
 9260/6.1/23,3653,MAY,unmapped,,,,
-9260/6.1/24,3654,MUST,unmapped,,,,
+9260/6.1/24,3654,MUST,partial,Validate SACK before using updated send credit,library/sctp_engine/src/sender.rt#acknowledge,library/sctp_engine/src/retained.rt#apply:unchanged,library/sctp_engine/src/tests.rt#invalid_gap_cannot_commit_a_valid_prefix_or_change_credit
 9260/6.1/25,3660,MUST,unmapped,,,,
 9260/6.1/26,3661,MUST,unmapped,,,,
 9260/6.1/27,3663,MUST NOT,unmapped,,,,
 9260/6.1/28,3666,SHOULD,unmapped,,,,
-9260/6.1/29,3670,MUST NOT,unmapped,,,,
+9260/6.1/29,3670,MUST NOT,partial,Transmit inside the serial half range using a 64-slot interval,library/sctp_engine/src/sender.rt#pump,library/sctp_exchange/specs/Lib.antt#window_lift,library/sctp_exchange/src/tests.rt#two_full_reverse_windows
 9260/6.1/30,3673,MUST NOT,unmapped,,,,
 9260/6.1/31,3678,MAY,unmapped,,,,
-9260/6.2/01,3696,MUST,partial,Conditional cumulative acknowledgement for a stable two-endpoint model,library/sctp_engine/src/input.rt#reply_sack,library/sctp_exchange/specs/Lib.antt#reliable_record,library/sctp_engine/src/tests.rt#packet_loss_matrix
-9260/6.2/02,3699,MUST,unmapped,,,,
+9260/6.2/01,3696,MUST,partial,Conditional cumulative acknowledgement in the peer model,library/sctp_exchange/src/lib.rt#replay,library/sctp_exchange/specs/Lib.antt#reliable_record,library/sctp_exchange/src/tests.rt#independent_data_and_ack_loss_with_reordering
+9260/6.2/02,3699,MUST,partial,Reject new arrivals at zero available byte credit,library/sctp_delivery/src/lib.rt#receive,library/sctp_delivery/src/lib.rt#receive:rejected,library/sctp_delivery/src/tests.rt#bounded_payload_and_window
 9260/6.2/03,3703,SHOULD,unmapped,,,,
-9260/6.2/04,3705,MUST,unmapped,,,,
+9260/6.2/04,3705,MUST,partial,Report the current credit after rejected DATA,library/sctp_engine/src/receipt.rt#report,library/sctp_engine/src/receipt.rt#report:credit,library/sctp_delivery/src/tests.rt#bounded_payload_and_window
 9260/6.2/05,3707,MUST NOT,partial,Reject over-capacity data without advancing receipt state,library/sctp_delivery/src/lib.rt#receive,library/sctp_delivery/src/lib.rt#receive:rejected,library/sctp_delivery/src/tests.rt#bounded_payload_and_window
 9260/6.2/06,3708,MUST,unmapped,,,,
 9260/6.2/07,3715,SHOULD,unmapped,,,,
@@ -573,31 +573,31 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/6.2/15,3739,MUST NOT,unmapped,,,,
 9260/6.2/16,3741,MAY,unmapped,,,,
 9260/6.2/17,3742,MUST NOT,unmapped,,,,
-9260/6.2/18,3744,MUST,unmapped,,,,
+9260/6.2/18,3744,MUST,partial,Update the wire receipt cursor and bitmap on accepted DATA,library/sctp_engine/src/receipt.rt#consume,library/sctp_engine/src/receipt.rt#consume:refines,library/sctp_exchange/src/tests.rt#live_receiver_matches_replay_across_wraparound
 9260/6.2/19,3745,MAY,unmapped,,,,
 9260/6.2/20,3748,MUST,partial,A cumulative ACK covers only admitted fragments in the reliable model,library/sctp_delivery/src/lib.rt#credit,library/sctp_exchange/specs/Lib.antt#acknowledged_once,library/sctp_delivery/src/tests.rt#gaps_close_only_after_the_missing_data
-9260/6.2/21,3752,MUST,partial,Report every gap among the 64 tracked TSNs,library/sctp_delivery/src/lib.rt#gaps,library/sctp_delivery/specs/Lib.antt#sack_exact,library/sctp_delivery/src/tests.rt#full_window_reversed_across_wrap
-9260/6.2/22,3757,SHOULD,unmapped,,,,
+9260/6.2/21,3752,MUST,partial,Each reported gap offset identifies one modeled receipt,library/sctp_engine/src/receipt.rt#report,library/sctp_exchange/specs/Lib.antt#gap_receipt,library/sctp_exchange/src/tests.rt#live_receiver_matches_replay_across_wraparound
+9260/6.2/22,3757,SHOULD,partial,Report out-of-order arrivals using bounded SACK gaps,library/sctp_engine/src/input.rt#reply_sack,library/sctp_delivery/src/lib.rt#gaps:exact,library/sctp_engine/src/tests.rt#data_gap_and_duplicate_sack
 9260/6.2/23,3761,SHOULD NOT,unmapped,,,,
 9260/6.2/24,3762,SHOULD,unmapped,,,,
 9260/6.2/25,3766,MUST,partial,Detect duplicate TSNs for an immediate SACK,library/sctp_engine/src/input.rt#on_data,library/sctp_delivery/src/lib.rt#duplicate:unnamed,library/sctp_engine/src/tests.rt#data_gap_and_duplicate_sack
 9260/6.2/26,3768,MAY,unmapped,,,,
-9260/6.2/27,3771,SHOULD,unmapped,,,,
+9260/6.2/27,3771,SHOULD,partial,Do not admit a duplicate TSN while reporting it to the sender,library/sctp_engine/src/receipt.rt#consume,library/sctp_engine/src/receipt.rt#consume:duplicate,library/sctp_engine/src/tests.rt#data_gap_and_duplicate_sack
 9260/6.2/28,3774,MAY,unmapped,,,,
-9260/6.2/29,3779,SHOULD,unmapped,,,,
+9260/6.2/29,3779,SHOULD,partial,Reopen credit when an application pops a message,library/sctp_engine/src/lib.rt#pop,library/sctp_engine/src/receipt.rt#report:credit,library/sctp_delivery/src/tests.rt#bounded_payload_and_window
 9260/6.2/30,3800,SHOULD NOT,unmapped,,,,
 9260/6.2/31,3802,SHOULD NOT,unmapped,,,,
 9260/6.2/32,3805,SHOULD,unmapped,,,,
 9260/6.2/33,3807,SHOULD,unmapped,,,,
 9260/6.2/34,3811,MAY,unmapped,,,,
 9260/6.2/35,3817,MAY,unmapped,,,,
-9260/6.2/36,3818,MUST NOT,unmapped,,,,
+9260/6.2/36,3818,MUST NOT,partial,Exclude unaccepted DATA from subsequent gap reports,library/sctp_engine/src/receipt.rt#consume,library/sctp_engine/src/receipt.rt#consume:rejected,library/sctp_delivery/src/tests.rt#bounded_payload_and_window
 9260/6.2/37,3821,SHOULD,unmapped,,,,
 9260/6.2/38,3824,SHOULD NOT,unmapped,,,,
 9260/6.2/39,3826,SHOULD,unmapped,,,,
 9260/6.2/40,3860,SHOULD,unmapped,,,,
 9260/6.2/41,3863,SHOULD NOT,unmapped,,,,
-9260/6.2.1/01,3888,SHOULD,unmapped,,,,
+9260/6.2.1/01,3888,SHOULD,partial,Apply the updated receive window only after structural SACK checks,library/sctp_engine/src/sender.rt#acknowledge,library/sctp_engine/src/retained.rt#apply:committed,library/sctp_engine/src/tests.rt#invalid_gap_cannot_commit_a_valid_prefix_or_change_credit
 9260/6.3.1/01,3974,MUST,unmapped,,,,
 9260/6.3.1/02,3975,SHOULD,unmapped,,,,
 9260/6.3.1/03,3981,SHOULD,unmapped,,,,
@@ -612,36 +612,36 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/6.4/03,4142,SHOULD NOT,unmapped,,,,
 9260/6.4/04,4147,MAY,unmapped,,,,
 9260/6.4/05,4152,MAY,unmapped,,,,
-9260/6.4/06,4158,SHOULD,unmapped,,,,
-9260/6.4/07,4163,SHOULD,unmapped,,,,
+9260/6.4/06,4158,SHOULD,partial,Pick an active configured alternate after a timeout,library/sctp_transport/src/lib.rt#active_path,library/sctp_transport/src/lib.rt#active_path:selected,library/sctp_engine/src/tests.rt#lost_sack_fails_over_once
+9260/6.4/07,4163,SHOULD,partial,Use the original path for the first fast retransmission,library/sctp_engine/src/sender.rt#acknowledge,,library/sctp_engine/src/tests.rt#three_distinct_reports_repair_one_hole_before_t3
 9260/6.4/08,4167,MAY,unmapped,,,,
 9260/6.4.1/01,4184,SHOULD,unmapped,,,,
 9260/6.4.1/02,4191,SHOULD,unmapped,,,,
 9260/6.5/01,4201,MUST,partial,Discard invalid stream payloads without consuming credit,library/sctp_delivery/src/lib.rt#receive,library/sctp_delivery/src/lib.rt#receive:charge,library/sctp_delivery/src/tests.rt#scoreboard_limits_and_invalid_stream
-9260/6.5/02,4203,SHOULD,unmapped,,,,
+9260/6.5/02,4203,SHOULD,partial,Discard invalid-stream payloads and advance the TSN scoreboard,library/sctp_delivery/src/lib.rt#receive,library/sctp_delivery/src/lib.rt#receive:accepted,library/sctp_delivery/src/tests.rt#scoreboard_limits_and_invalid_stream
 9260/6.5/03,4206,MAY,unmapped,,,,
 9260/6.5/04,4209,MUST,unmapped,,,,
-9260/6.5/05,4211,MUST,unmapped,,,,
+9260/6.5/05,4211,MUST,partial,Advance ordered SSN once per complete record in the reliable model,library/sctp_engine/src/sender.rt#finish_record,library/sctp_exchange/specs/Lib.antt#stream_prefix,library/sctp_engine/src/tests.rt#timed_skip_and_reset_after_loss
 9260/6.5/06,4214,MUST,unmapped,,,,
 9260/6.5/07,4215,MUST NOT,unmapped,,,,
-9260/6.6/01,4219,MUST,partial,Release ordered records according to expected SSN,library/sctp_delivery/src/lib.rt#release,library/sctp_delivery/specs/Lib.antt#append_order,library/sctp_delivery/src/tests.rt#independent_streams_and_unordered_bypass
+9260/6.6/01,4219,MUST,partial,Ordered delivery is a prefix of submitted records under arbitrary finite loss,library/sctp_delivery/src/lib.rt#release,library/sctp_exchange/specs/Lib.antt#stream_prefix,library/sctp_delivery/src/tests.rt#independent_streams_and_unordered_bypass
 9260/6.6/02,4222,MUST,partial,Hold ordered DATA behind an SSN gap,library/sctp_delivery/src/lib.rt#ready,library/sctp_delivery/src/lib.rt#ready:unnamed,library/sctp_engine/src/tests.rt#data_gap_and_duplicate_sack
 9260/6.6/03,4240,MAY,unmapped,,,,
 9260/6.6/04,4246,MUST,partial,Ignore SSN on unordered DATA,library/sctp/src/lib.rt#ordered_sequence,library/sctp/src/lib.rt#ordered_sequence:unnamed,library/sctp/src/tests.rt#unordered_data_ignores_the_wire_sequence
-9260/6.7/01,4256,SHOULD,unmapped,,,,
+9260/6.7/01,4256,SHOULD,partial,Report a gap without waiting for more DATA,library/sctp_engine/src/input.rt#on_data,library/sctp_delivery/specs/Lib.antt#sack_exact,library/sctp_engine/src/tests.rt#three_distinct_reports_repair_one_hole_before_t3
 9260/6.7/02,4268,SHOULD,unmapped,,,,
-9260/6.7/03,4272,MUST,partial,Retire exactly the cumulative prefix within the retained window,library/sctp_engine/src/retained.rt#retire,library/sctp_engine/src/retained.rt#retire:accepted,library/sctp_engine/src/tests.rt#retained_data_survives_wrap_and_rejected_ack
-9260/6.7/04,4276,MUST,unmapped,,,,
-9260/6.7/05,4278,MUST,partial,Count new miss indications up to the fast retransmission threshold,library/sctp_window/src/lib.rt#missing,library/sctp_window/src/lib.rt#missing:count,library/sctp_window/src/tests.rt#only_the_third_new_miss_fires_once
+9260/6.7/03,4272,MUST,partial,Each fragment retired by an authentic modeled cumulative ACK was received exactly once,library/sctp_engine/src/retained.rt#apply,library/sctp_exchange/specs/Lib.antt#retired_once,library/sctp_engine/src/tests.rt#invalid_gap_cannot_commit_a_valid_prefix_or_change_credit
+9260/6.7/04,4276,MUST,partial,Recognize missing chunks below the highest newly acknowledged TSN,library/sctp_window/src/lib.rt#evidence,library/sctp_window/src/lib.rt#evidence:eligible,library/sctp_engine/src/tests.rt#withdrawn_gap_becomes_retransmittable
+9260/6.7/05,4278,MUST,partial,Count new miss indications up to the fast retransmission threshold,library/sctp_window/src/lib.rt#missing,library/sctp_window/src/lib.rt#missing:count,library/sctp_engine/src/tests.rt#three_distinct_reports_repair_one_hole_before_t3
 9260/6.7/06,4303,MUST,unmapped,,,,
-9260/6.7/07,4304,MUST,unmapped,,,,
+9260/6.7/07,4304,MUST,partial,Enumerate bounded gaps in increasing offset order,library/sctp_delivery/src/lib.rt#gaps,library/sctp_delivery/specs/Lib.antt#sack_exact,library/sctp_delivery/src/tests.rt#full_window_reversed_across_wrap
 9260/6.8/01,4310,MUST,partial,Compute outbound CRC with zeroed field,library/sctp_engine/src/packet.rt#packet,library/sctp/specs/Lib.antt#masked_packet,library/sctp/src/tests.rt#raw_castagnoli_vectors
 9260/6.8/02,4315,MUST,unmapped,,,,
 9260/6.8/03,4327,MUST,partial,Compare the stored checksum with the masked whole-packet CRC,library/sctp/src/lib.rt#checksum_valid,library/sctp/src/lib.rt#checksum_valid:unnamed,library/sctp/src/tests.rt#packet_crc_masks_the_field_and_checks_little_endian_order
 9260/6.8/04,4337,MUST,partial,Drop malformed packets before processing chunks,library/sctp_engine/src/packet.rt#validate,library/sctp/src/lib.rt#checksum_valid:unnamed,library/sctp_engine/src/tests.rt#invalid_input_is_inert
 9260/6.8/05,4343,SHOULD,unmapped,,,,
 9260/6.9/01,4348,MAY,unmapped,,,,
-9260/6.9/02,4349,MUST,partial,Reassemble fragments up to the record limit,library/sctp_delivery/src/lib.rt#join,library/sctp_delivery/specs/Lib.antt#reconstruct,library/sctp_delivery/src/tests.rt#joining_runs_across_tsn_wrap
+9260/6.9/02,4349,MUST,partial,Reassemble fragments up to the record limit,library/sctp_delivery/src/lib.rt#join,library/sctp_delivery/specs/Lib.antt#reconstruct,library/sctp_engine/src/tests.rt#every_four_fragment_arrival_order_and_duplicate
 9260/6.9/03,4350,MUST,partial,Fragment records within the configured payload cap and usable credit,library/sctp_control/src/lib.rt#fragment,library/sctp_control/src/lib.rt#fragment:extent,library/sctp_engine/src/tests.rt#fragmentation_wrap_and_draining_shutdown
 9260/6.9/04,4354,MUST,unmapped,,,,
 9260/6.9/05,4355,MUST NOT,unmapped,,,,
@@ -690,13 +690,13 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/7.2.2/03,4629,SHOULD,unmapped,,,,
 9260/7.2.2/04,4633,MUST NOT,unmapped,,,,
 9260/7.2.2/05,4662,SHOULD,unmapped,,,,
-9260/7.2.3/01,4671,SHOULD,unmapped,,,,
-9260/7.2.3/02,4679,SHOULD,unmapped,,,,
-9260/7.2.4/01,4694,SHOULD,unmapped,,,,
+9260/7.2.3/01,4671,SHOULD,partial,Compute the first Fast Recovery threshold,library/sctp_window/src/lib.rt#fast_window,library/sctp_window/src/lib.rt#fast_window:unnamed,library/sctp_window/src/tests.rt#payload_accounts_for_padding_and_receiver_credit
+9260/7.2.3/02,4679,SHOULD,partial,Compute T3 timeout window and slow-start threshold,library/sctp_transport/src/lib.rt#timeout_window,library/sctp_transport/src/lib.rt#timeout_window:unnamed,library/sctp_transport/src/tests.rt#destination_windows
+9260/7.2.4/01,4694,SHOULD,partial,Emit updated SACK gaps while a hole remains,library/sctp_engine/src/input.rt#on_data,library/sctp_delivery/src/lib.rt#gaps:exact,library/sctp_engine/src/tests.rt#three_distinct_reports_repair_one_hole_before_t3
 9260/7.2.4/02,4698,SHOULD,partial,Trigger fast retransmit only on a third fresh miss,library/sctp_window/src/lib.rt#missing,library/sctp_window/src/lib.rt#missing:fire,library/sctp_window/src/tests.rt#only_the_third_new_miss_fires_once
-9260/7.2.4/03,4702,SHOULD,unmapped,,,,
+9260/7.2.4/03,4702,SHOULD,partial,Count fresh HTNA reports and handle advancing recovery ACKs,library/sctp_window/src/lib.rt#evidence,library/sctp_window/src/lib.rt#evidence:duplicate,library/sctp_window/src/tests.rt#htna_recovery_and_reneging
 9260/7.2.4/04,4727,SHOULD,unmapped,,,,
-9260/7.2.4/05,4727,SHOULD NOT,unmapped,,,,
+9260/7.2.4/05,4727,SHOULD NOT,partial,Immediately retransmit the same retained bytes on entering recovery,library/sctp_engine/src/sender.rt#acknowledge,library/sctp_engine/src/retained.rt#replay:exact,library/sctp_engine/src/tests.rt#three_distinct_reports_repair_one_hole_before_t3
 9260/7.2.4/06,4747,SHOULD NOT,unmapped,,,,
 9260/7.2.4/07,4748,SHOULD NOT,unmapped,,,,
 9260/7.2.4/08,4754,MUST,unmapped,,,,
