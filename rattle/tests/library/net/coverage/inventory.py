@@ -8,6 +8,8 @@ from collections import Counter
 # SHA-256 of https://www.rfc-editor.org/rfc/rfc{number}.txt (unmodified).
 SOURCES = {
     3758: "4441419d5a0faf5d1b7560b23d151d820469ccdd7bf7f4e8ab218e87c82abba9",
+    4895: "0ab0ee55c0f7e94a62edc07e0ddc53f9231f946cbf8ab2e3a317a74e09f7afd9",
+    5061: "0ff56098eeb34fff7c4eb2b66b3c805cb27e854c05662cf5519b1f4ebb44b0c1",
     6525: "c05b5607ceb697c90e156fcc197bce42fbf6dd4303d55658b9c4115049da27de",
     6951: "345f68eaf100ba0a8fb7f1609fc2e9a951a208d58dfeabc8a6c7ea1a7d672551",
     9260: "04bdd3255e9e5ddf1e401e9d5d726ec2750e5269cb52485db3f7f4fe77500354",

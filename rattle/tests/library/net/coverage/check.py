@@ -19,7 +19,7 @@ MATRIX = Path(__file__).with_name("requirements.csv").resolve()
 FIELDS = "id line keyword status scope implementation proof test".split()
 # ID, line and keyword, one comma-separated triple per LF. Review changes
 # with --sources so an initial checkout also detects dropped requirements.
-INDEX_SHA256 = "34a7c8cff7bf1e6fe2783757df6f266f097802a32f103bc677f419389363a0b4"
+INDEX_SHA256 = "7b42d89e3dd347c30e81b1328ab802db995943fad5f9013fa8c9aa4f026b8d84"
 LEVELS = ("unmapped", "partial", "covered")
 
 
