@@ -45,7 +45,7 @@ bazel test --define checked=off //compiler/backend/refinement/linux/tests:linux_
 
 The [engine tests](SCTP_ENGINE.md#run-the-engine) simulate loss and reordering in memory without a Linux SCTP listener. The [engine UDP test](../tests/library/net/sctp_engine_udp.rt) uses ordinary IPv4 and IPv6 sockets with Rattle at both ends. The native loopback tests require Linux SCTP and loopback access. They cover one-to-one and one-to-many associations, IPv4/IPv6, record boundaries, shutdown notifications, multihoming, and selected option behavior. `sctp_options` exercises option layouts and rejects oversized variable-length inputs.
 
-The unified entry point runs the wire-model checks, Linux request checks, local library builds, and the grouped test targets above.
+The unified entry point requires Python 3.9 or newer for the [RFC matrix check](#proof-to-rfc-map). It also rechecks the eight SCTP specifications and the Linux request rules without the AnTT cache, builds the local libraries and runs the grouped test targets.
 
 ```sh
 tests/library/net/check-sctp.sh
@@ -75,19 +75,24 @@ tests/library/net/sctp_udp/run.sh
 
 This fixture requires a new Linux user and network namespace. The script brings up loopback and configures Linux's SCTP UDP listener inside that namespace. The namespace prevents it from changing the host's listener. It observes both IPv4 and IPv6 UDP-encapsulated DATA and rejects a native, unencapsulated fallback.
 
-The wire-model check is separate from the kernel-backed implementation tests. From `rattle`, check the AnTT specifications directly with the following command.
+To check just the wire, window, two-peer and engine models, run the following from `rattle/` after bootstrapping.
 
 ```sh
-cd library/sctp && ../../build/cargo/release/antt check --no-cache specs
+(
+    set -e
+    for crate in sctp sctp_window sctp_exchange sctp_engine; do
+        (cd "library/$crate" && ../../build/cargo/release/antt check --no-cache specs)
+    done
+)
 ```
 
-This command checks the model in `specs/`. It does not establish correctness of the native socket wrapper or of the Linux kernel.
+These commands check each `specs/` directory. Run the Bazel build to check the Rattle implementations against their contracts. Linux SCTP remains outside the proof boundary.
 
 ## Proof to RFC map
 
 The [machine-readable matrix](../tests/library/net/coverage/requirements.csv) indexes normative keywords in RFCs 3758, 6525, 6951 and 9260. For each mapped occurrence, read the scope before following its implementation, test and optional proof links. A single requirement can span several occurrences. Row counts alone cannot establish conformance.
 
-From `rattle/`, run the offline reference check with Python 3. Supply a baseline commit with `--base` to detect removed entries, downgraded coverage and missing proof links. The checker verifies references. Run the build and tests above to check the proofs and execute the tests.
+From `rattle/`, run the offline reference check with Python 3. Supply a baseline commit with `--base` to detect removed entries, downgraded coverage and missing proof links. The [CI workflow](../../.github/workflows/sctp-coverage.yml) checks the inventory, verifies evidence references and runs AnTT on the SCTP specifications. Use the local build and tests above to check executable contracts and exercise packet handling.
 
 ```sh
 python3 tests/library/net/coverage/check.py
