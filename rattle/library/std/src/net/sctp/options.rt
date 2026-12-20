@@ -290,3 +290,133 @@ impl SctpSocket {
         done(linux::setsockopt_sctp_autoclose(self.0.0.descriptor, SCTP, 4, Some(&seconds.to_le_bytes()), 4))
     }
 }
+
+impl SctpStream {
+    /// Linux rejects SCTP_AUTOCLOSE on one-to-one sockets (RFC 6458 §8.1.8).
+    /// This method propagates that error for callers using the stream API.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn set_autoclose(&self, seconds: u32) -> io::Result<()> {
+        done(linux::setsockopt_sctp_autoclose(self.0.0.descriptor, SCTP, 4, Some(&seconds.to_le_bytes()), 4))
+    }
+
+    /// Select a peer address as this association's primary destination.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn set_primary_addr(&self, addr: SocketAddr) -> io::Result<()> {
+        done(linux::setsockopt_sctp_primary_addr(self.0.0.descriptor, SCTP, 6, Some(&encoding::primary(addr)), 132))
+    }
+
+    /// Ask the peer to prefer this local address (RFC 5061).
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn set_peer_primary_addr(&self, addr: SocketAddr) -> io::Result<()> {
+        done(linux::setsockopt_sctp_set_peer_primary_addr(self.0.0.descriptor, SCTP, 5, Some(&encoding::primary(addr)), 132))
+    }
+
+    /// Enable the selected reconfiguration requests (RFC 6525).
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn enable_stream_reset(&self, flags: u16) -> io::Result<()> {
+        let bytes = encoding::value(flags as u32);
+        done(linux::setsockopt_sctp_enable_stream_reset(self.0.0.descriptor, SCTP, 118, Some(&bytes), 8))
+    }
+
+    /// Request a reset of the selected stream directions. An empty list means all streams.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn reset_streams(&self, flags: u16, streams: &[u16]) -> io::Result<()> {
+        if streams.len() > 65535 {
+            return Err(Error::from(ErrorKind::InvalidInput));
+        }
+        let mut bytes = Vec::with_capacity(8 + streams.len() * 2);
+        bytes.extend_from_slice(&encoding::pair(0, flags, streams.len() as u16));
+        for &stream in streams {
+            bytes.extend_from_slice(&stream.to_le_bytes());
+        }
+        let size = bytes.len();
+        if size < 8 || size > 131078 {
+            return Err(Error::from(ErrorKind::InvalidInput));
+        }
+        done(linux::setsockopt_sctp_reset_streams(self.0.0.descriptor, SCTP, 119, Some(bytes.as_slice()), size as u32))
+    }
+
+    /// Request additional streams (RFC 6525).
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn add_streams(&self, inbound: u16, outbound: u16) -> io::Result<()> {
+        let bytes = encoding::pair(0, inbound, outbound);
+        done(linux::setsockopt_sctp_add_streams(self.0.0.descriptor, SCTP, 121, Some(&bytes), 8))
+    }
+
+    /// Require authentication for each listed chunk type. If one fails, earlier
+    /// requests remain in effect.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn set_auth_chunks(&self, chunks: &[u8]) -> io::Result<()> {
+        for &chunk in chunks {
+            done(linux::setsockopt_sctp_auth_chunk(self.0.0.descriptor, SCTP, 21, Some(&[chunk]), 1))?;
+        }
+        Ok(())
+    }
+
+    /// Install a shared key. Activation is separate.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn set_auth_key(&self, key: &SctpAuthKey) -> io::Result<()> {
+        let len = key.secret.len();
+        if len > 65535 {
+            return Err(Error::from(ErrorKind::InvalidInput));
+        }
+        let mut bytes = Vec::with_capacity(8 + len);
+        bytes.extend_from_slice(&encoding::pair(key.assoc_id, key.key_id, len as u16));
+        bytes.extend_from_slice(key.secret.as_slice());
+        let size = bytes.len();
+        if size != 8 + len {
+            return Err(Error::from(ErrorKind::InvalidInput));
+        }
+        let answer = linux::setsockopt_sctp_auth_key(self.0.0.descriptor, SCTP, 23, Some(bytes.as_slice()), size as u32);
+        bytes.as_mut_slice().fill(0);
+        done(answer)
+    }
+
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn activate_auth_key(&self, assoc_id: i32, key_id: u16) -> io::Result<()> {
+        let bytes = encoding::pair(assoc_id, key_id, 0);
+        done(linux::setsockopt_sctp_auth_active_key(self.0.0.descriptor, SCTP, 24, Some(&bytes), 8))
+    }
+
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn delete_auth_key(&self, assoc_id: i32, key_id: u16) -> io::Result<()> {
+        let bytes = encoding::pair(assoc_id, key_id, 0);
+        done(linux::setsockopt_sctp_auth_delete_key(self.0.0.descriptor, SCTP, 25, Some(&bytes), 8))
+    }
+
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn set_stream_scheduler(&self, scheduler: SctpScheduler) -> io::Result<()> {
+        let bytes = encoding::value(scheduler.0 as u32);
+        done(linux::setsockopt_sctp_stream_scheduler(self.0.0.descriptor, SCTP, 123, Some(&bytes), 8))
+    }
+
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn set_stream_scheduler_value(&self, stream: u16, value: u16) -> io::Result<()> {
+        let bytes = encoding::pair(0, stream, value);
+        done(linux::setsockopt_sctp_stream_scheduler_value(self.0.0.descriptor, SCTP, 124, Some(&bytes), 8))
+    }
+}
