@@ -5,11 +5,11 @@ This is experimental SCTP support for x86-64 Linux. It has two layers.
 * [`library/sctp`](../library/sctp) contains wire-format helpers and associated contracts from [RFC 9260](https://www.rfc-editor.org/rfc/rfc9260). These cover header and chunk parsing, DATA flags, serial-number helpers, and CRC32C packet checksums.
 * [`library/std/src/net/sctp.rt`](../library/std/src/net/sctp.rt) and its `sctp/` modules expose native Linux one-to-one and one-to-many endpoints, record boundaries, notifications, multihoming, and selected socket options from [RFC 6458](https://www.rfc-editor.org/rfc/rfc6458). The SCTP state machine, congestion control, retransmission, and association management remain in the Linux kernel.
 
-The implementation is a fork-side adaptation of [3vilM33pl3/rust-sctp at `b81351507`](https://github.com/3vilM33pl3/rust-sctp/commit/b81351507). The interop fixture compares a Rattle endpoint with that fork's stage-1 compiler, not with an independently implemented SCTP stack.
+The implementation is a fork-side adaptation of [3vilM33pl3/rust-sctp at `b81351507`](https://github.com/3vilM33pl3/rust-sctp/commit/b81351507). The interop fixture compares a Rattle endpoint against the supplied stage-1 Rust peer. That peer is not an independent SCTP stack.
 
 ## Bootstrap from scratch
 
-Build the modified Rattle toolchain before building the SCTP targets. The host needs x86-64 Linux with AVX2, 16 GiB of memory, about 10 GB of disk, network access, and gcc. Install [Bazelisk](https://bazel.build/install/bazelisk) on `PATH` as `bazel`. The bootstrap also needs [rustup](https://rustup.rs), Bash 4.4 or later, GNU coreutils 8.31 or later, and the x86 model in `../x86-model`. From `rattle` run:
+Build the modified Rattle toolchain before building the SCTP targets. Using an existing compiler needs x86-64 Linux with AVX2, 16 GiB of memory, about 10 GB of disk, network access, and gcc. A source bootstrap needs 32 GiB of memory. Install [Bazelisk](https://bazel.build/install/bazelisk) on `PATH` as `bazel`. The bootstrap also needs [rustup](https://rustup.rs), Bash 4.4 or later, GNU coreutils 8.31 or later, and the x86 model in `../x86-model`. Run the following from `rattle`.
 
 ```sh
 (cd ../antt && rustup target add x86_64-unknown-linux-musl)
@@ -76,7 +76,9 @@ These pointers identify the local model, contracts, and proof files for selected
 | [RFC 9260 §3.3.1](https://www.rfc-editor.org/rfc/rfc9260#section-3.3.1) | [`data_flags` and `parse_data`](../library/sctp/src/lib.rt#L171) | [`has_data` and `nonempty_data`](../library/sctp/specs/Lib.antt#L45) |
 | [RFC 9260 Appendix A](https://www.rfc-editor.org/rfc/rfc9260#appendix-A) and [§6.8](https://www.rfc-editor.org/rfc/rfc9260#section-6.8) | [`crc32c` and `packet_checksum`](../library/sctp/src/lib.rt#L234) | [`crc_bit`, `packet_crc`, and `masked_packet`](../library/sctp/specs/Lib.antt#L48) plus [`update_crc`](../library/sctp/proofs/Invariants.antt#L4) |
 | [RFC 6458 §3.1.4](https://www.rfc-editor.org/rfc/rfc6458#section-3.1.4) and [§6](https://www.rfc-editor.org/rfc/rfc6458#section-6) | [`flags`, `receive`, and `SctpNotification::parse`](../library/std/src/net/sctp/record.rt#L45) | [`sctp_loopback.rt`](../tests/library/net/sctp_loopback.rt#L27) exercises record boundaries and shutdown notifications |
-| [RFC 6458 §8.1.31](https://www.rfc-editor.org/rfc/rfc6458#section-8.1.31) and [RFC 6951](https://www.rfc-editor.org/rfc/rfc6951) | [`SctpSendInfo`](../library/std/src/net/sctp/options.rt#L27) and [`set_remote_udp_encaps_port`](../library/std/src/net/sctp/options.rt#L255) | [`sctp_options`](../library/std/tests/sctp_options/src/main.rt#L24) and [`sctp_udp`](../tests/library/net/sctp_udp/src/main.rt#L9) |
+| [RFC 6458 §8.1.31](https://www.rfc-editor.org/rfc/rfc6458#section-8.1.31) | [`SctpSendInfo`](../library/std/src/net/sctp/options.rt#L27) and [`send`](../library/std/src/net/sctp/options/encoding.rt#L49) | [`sctp_options`](../library/std/tests/sctp_options/src/main.rt#L24) |
+| [RFC 6458 §8.1.9](https://www.rfc-editor.org/rfc/rfc6458#section-8.1.9) and [§8.3.1](https://www.rfc-editor.org/rfc/rfc6458#section-8.3.1) | [`set_primary_addr` and `set_peer_primary_addr`](../library/std/src/net/sctp/options.rt#L317) with [`primary`](../library/std/src/net/sctp/options/encoding.rt#L107) | [`Sctp.antt`](../library/std/proofs/Sctp.antt#L1) |
+| [RFC 6951 §5](https://www.rfc-editor.org/rfc/rfc6951#section-5) | [`set_remote_udp_encaps_port`](../library/std/src/net/sctp/options.rt#L255) with [`udp_port`](../library/std/src/net/sctp/options/encoding.rt#L120) | [`Sctp.antt`](../library/std/proofs/Sctp.antt#L20) and [`sctp_udp`](../tests/library/net/sctp_udp/src/main.rt#L9) |
 
 ## Small example
 
