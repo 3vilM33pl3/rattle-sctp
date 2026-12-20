@@ -4,6 +4,8 @@
 
 mod cookie;
 mod auth;
+#[cfg(test)]
+mod auth_tests;
 mod packet;
 mod handshake;
 mod heartbeat;
@@ -42,6 +44,8 @@ pub struct Endpoint {
     streams: u16,
     local_tag: u32,
     peer_tag: u32,
+    peer_initial: u32,
+    auth: auth::Auth,
     initial: u32,
     key: [u8; 32],
     control: state::Machine,
@@ -100,7 +104,7 @@ impl Endpoint {
         let mut paths = Vec::new();
         for _ in 0..count { paths.push(Path::new()); }
         Self {
-            local, peer, streams, local_tag: tag, peer_tag: 0, initial, key, paths,
+            local, peer, streams, local_tag: tag, peer_tag: 0, peer_initial: 0, auth: auth::Auth::new(), initial, key, paths,
             control: state::Machine::new(), terminal: false, failed: false, extensions: 0,
             rx: Receiver::new(0, 0), outbound: Vec::new(), outbox: Vec::new(),
             path: 0, primary: 0, local_addresses: Vec::new(), path_events: Vec::new(),

@@ -3,7 +3,7 @@
 //! A dedicated endpoint key scopes cookies to the configured peer/path set.
 
 use super::{cookie, state, Endpoint, Receiver, PR, RESET};
-use super::packet::{Offer, offer, init, chunk, put16, put32, short, word};
+use super::packet::{ADDIP, Offer, offer, init, chunk, put16, put32, short, word};
 use sctp_control::{valid_offer, negotiate, accept_cookie};
 
 impl Endpoint {
@@ -28,7 +28,7 @@ impl Endpoint {
         self.control.local(state::OPEN, false);
         let request = Offer {
             tag: self.local_tag, initial: self.initial, window: self.rx.window(),
-            outgoing: self.streams, incoming: self.streams, cookie: Vec::new(), extensions: PR | RESET,
+            outgoing: self.streams, incoming: self.streams, cookie: Vec::new(), extensions: PR | RESET, auth: self.auth.offer(),
         };
         self.track(init(&request, false, &self.local_addresses), now);
         true
@@ -38,7 +38,11 @@ impl Endpoint {
         self.peer_tag = o.tag;
         self.path = path;
         self.rwnd = o.window;
-        self.extensions = o.extensions;
+        self.extensions = o.extensions & !ADDIP;
+        self.peer_initial = o.initial;
+        if o.extensions & ADDIP != 0 && self.auth.establish(&o.auth) {
+            self.extensions |= ADDIP;
+        }
         self.expected_request = o.initial;
         self.outbound = vec![0; negotiate(self.streams, o.incoming) as usize];
         self.rx = Receiver::new(o.initial, negotiate(self.streams, o.outgoing));
@@ -47,7 +51,11 @@ impl Endpoint {
 
     pub(super) fn on_init(&mut self, c: &[u8], path: u16, now: u64) {
         if self.state() != state::CLOSED { return; }
-        let Some(peer) = offer(c) else { return };
+        let Some(mut peer) = offer(c) else { return };
+        if peer.extensions & ADDIP == 0 || !self.auth.compatible(&peer.auth) {
+            peer.extensions &= !ADDIP;
+            peer.auth.clear();
+        }
         let mut cookie = Vec::new();
         cookie.extend_from_slice(&now.to_be_bytes());
         put16(&mut cookie, self.local);
@@ -63,12 +71,16 @@ impl Endpoint {
         // The path used for INIT ACK is authenticated, independent of the
         // arrival path of COOKIE ECHO (§5.4, rule 2).
         put32(&mut cookie, path as u32);
+        // Include the complete negotiated vector in the signed state,
+        // never the endpoint-pair key. No mutable state between INITs.
+        cookie.extend_from_slice(&peer.auth);
         let tag = cookie::mac(&self.key, &cookie);
         cookie.extend_from_slice(&tag);
         let response = Offer {
             tag: self.local_tag, initial: self.initial, window: self.rx.window(),
             incoming: negotiate(self.streams, peer.outgoing), outgoing: negotiate(self.streams, peer.incoming),
             cookie, extensions: peer.extensions,
+            auth: if peer.auth.is_empty() { Vec::new() } else { self.auth.offer() },
         };
         self.emit(path, peer.tag, &init(&response, true, &self.local_addresses));
     }
@@ -86,16 +98,17 @@ impl Endpoint {
     }
 
     pub(super) fn on_cookie(&mut self, b: &[u8], tag: u32, path: u16, now: u64) -> bool {
-        if b.len() != 76 || !(self.state() == state::CLOSED || self.established()) { return false; }
+        if b.len() < 76 || b.len() > 588 || !(self.state() == state::CLOSED || self.established()) { return false; }
         let issued = ((word(b, 0) as u64) << 32) | word(b, 4) as u64;
-        let valid = cookie::authentic(&self.key, &b[..44], &b[44..]);
+        let end = b.len()-32;
+        let valid = cookie::authentic(&self.key, &b[..end], &b[end..]);
         if !accept_cookie(valid, issued, now, 60000) || short(b,8) != self.local || short(b,10) != self.peer
             || word(b,12) != self.local_tag || word(b,16) != self.initial { return false; }
         let origin = word(b,40);
         if origin as usize >= self.paths.len() { return false; }
         let o = Offer {
             tag: word(b,20), initial: word(b,24), window: word(b,28), outgoing: short(b,32),
-            incoming: short(b,34), extensions: word(b,36) as u8, cookie: Vec::new(),
+            incoming: short(b,34), extensions: word(b,36) as u8, auth: b[44..end].to_vec(), cookie: Vec::new(),
         };
         if !valid_offer(o.tag, o.window, o.outgoing, o.incoming) { return false; }
         let already_up = self.established();

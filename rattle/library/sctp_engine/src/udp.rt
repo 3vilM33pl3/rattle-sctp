@@ -76,6 +76,21 @@ impl UdpAssociation {
         Ok(Self { sockets, next_socket: 0, routes, rebinding: true, peers, started: Instant::now(), endpoint, buffer: vec![0; 65536] })
     }
 
+    /// RFC 4895 and RFC 5061. Install the endpoint-pair key before INIT.
+    /// Only authenticated address changes use it. DATA remains unauthenticated.
+    pub fn enable_asconf(&mut self, key_id: u16, key: &[u8]) -> io::Result<bool> {
+        use std::io::Read;
+        let e = &mut self.endpoint;
+        if e.state() != super::state::CLOSED || e.finished() { return Ok(false); }
+        let mut random = [0;32];
+        std::fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
+        Ok(e.auth.configure(key_id,key,random))
+    }
+
+    pub fn supports_asconf(&self) -> bool {
+        self.endpoint.extensions & super::packet::ADDIP != 0
+    }
+
     /// Set false to pin ports on a network where rebinding is undesirable.
     pub fn set_rebinding(&mut self, enabled: bool) { self.rebinding = enabled; }
 
@@ -105,6 +120,7 @@ impl UdpAssociation {
                                         tag.unwrap_or(0),e.local_tag,source.port()) { return None; }
         // INIT and reflected control traffic cannot identify this incarnation.
         if bytes[12] == 1 || ((bytes[12] == 6 || bytes[12] == 14) && bytes[13] & 1 != 0) { return None; }
+        if bytes[12] == 15 && e.auth.verify(bytes).is_none() { return None; }
         self.peers[i] = source;
         Some(i)
     }
