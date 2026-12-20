@@ -6,6 +6,8 @@ This fork provides experimental SCTP support for x86-64 Linux. Choose the native
 * [`library/std/src/net/sctp.rt`](../library/std/src/net/sctp.rt) and its `sctp/` modules expose native Linux one-to-one and one-to-many endpoints, record boundaries, notifications, multihoming, and selected socket options from [RFC 6458](https://www.rfc-editor.org/rfc/rfc6458). The SCTP state machine, congestion control, retransmission, and association management remain in the Linux kernel.
 * [`library/sctp_engine`](../library/sctp_engine) runs the association in user space. Use `Endpoint` for packet-by-packet control or `UdpAssociation` to poll one or more UDP sockets. [Multihoming](SCTP_ENGINE.md#multihoming) supports configured IPv4 and IPv6 paths, heartbeat verification, failover and recovery. The sender accepts one record at a time and can retain up to 64 DATA fragments while waiting for cumulative acknowledgement. The [engine guide](SCTP_ENGINE.md) explains the sliding window, the two-peer delivery proof and its assumptions.
 
+For an introduction to formal verification, follow [one handshake from the RFC to the running code](SCTP_HANDSHAKE.md). The [proof catalogue](SCTP_PROOFS.md) gives shorter explanations by operation and theorem. See [UDP rebinding and authenticated address changes](SCTP_MOBILITY.md) for changing the paths of an open association.
+
 The native socket API adapts [3vilM33pl3/rust-sctp at `b81351507`](https://github.com/3vilM33pl3/rust-sctp/commit/b81351507).
 
 ### Which checks require kernel SCTP?
@@ -14,6 +16,7 @@ The native socket API adapts [3vilM33pl3/rust-sctp at `b81351507`](https://githu
 |---|---|---|
 | [Packet tests](../library/sctp_engine/src/tests.rt) | User-space engine, in-memory datagrams | Rattle user-space engine |
 | [UDP loopback](../tests/library/net/sctp_engine_udp.rt) | User-space engine over ordinary UDP | Rattle user-space engine |
+| [Two isolated links](SCTP_ENGINE.md#test-failover-on-two-isolated-links) | User-space engine over UDP, primary link taken down and restored | Separate Rattle process in a second network namespace |
 | [Failover and 16 KiB loss recovery](SCTP_ENGINE.md#test-loss-recovery-against-linux-sctp) | User-space engine over ordinary UDP | Rust and Go servers, both using Linux SCTP with UDP encapsulation |
 | [Native interoperation](../tests/library/net/sctp_interop/run.sh) | Native Linux SCTP socket | Rust server using Linux SCTP |
 
@@ -33,7 +36,7 @@ This is the normal source bootstrap and can take hours. If an existing `rattle/b
 From `rattle`, build the wire helpers, native socket API and user-space engine together.
 
 ```sh
-bazel build --define checked=off //library/sctp //library/std //library/sctp_engine
+bazel build --define checked=off //library/sctp //library/std //library/sctp_engine //library/sctp_lifecycle
 ```
 
 ## Tests
@@ -45,6 +48,7 @@ bazel test --define checked=off //library/sctp:sctp_test
 bazel test --define checked=off //library/sctp_window:sctp_window_test
 bazel test --define checked=off //library/sctp_exchange:sctp_exchange_test
 bazel test --define checked=off //library/sctp_path:sctp_path_test
+bazel test --define checked=off //library/sctp_lifecycle:sctp_lifecycle_test
 bazel test --define checked=off //library/sctp_engine:sctp_engine_test
 bazel test --define checked=off //tests/library/net:sctp_engine_udp_test
 bazel test --define checked=off //tests/library/net:sctp_loopback_test
@@ -64,7 +68,7 @@ tests/library/net/check-sctp.sh --rust-stage1 /path/to/rust-sctp/build/host/stag
 tests/library/net/check-sctp.sh --udp --rust-stage1 /path/to/rust-sctp/build/host/stage1 --go-root /path/to/go-sctp
 ```
 
-Pass `--udp` to run the native UDP encapsulation fixture in a private network namespace. Pass `--rust-stage1 PATH` to build and run the native Rust interoperation peer with `PATH/bin/rustc`. Supplying both `--rust-stage1` and `--go-root` adds [failover and 16 KiB loss recovery](SCTP_ENGINE.md#test-loss-recovery-against-linux-sctp) against the Rust and Go peers.
+Pass `--udp` to run both the native UDP encapsulation fixture and the [two-link user-space failover test](SCTP_ENGINE.md#test-failover-on-two-isolated-links) in isolated network namespaces. Pass `--rust-stage1 PATH` to build and run the native Rust interoperation peer with `PATH/bin/rustc`. Supplying both `--rust-stage1` and `--go-root` adds [failover and 16 KiB loss recovery](SCTP_ENGINE.md#test-loss-recovery-against-linux-sctp) against the Rust and Go peers.
 
 The entry point uses Bazel's `--define checked=off` for local checking and `--nocache_test_results` to rerun the test actions.
 
@@ -85,12 +89,13 @@ tests/library/net/sctp_udp/run.sh
 
 This fixture requires a new Linux user and network namespace. The script brings up loopback and configures Linux's SCTP UDP listener inside that namespace. The namespace prevents it from changing the host's listener. It observes both IPv4 and IPv6 UDP-encapsulated DATA and rejects a native, unencapsulated fallback.
 
-To check the wire, window, two-peer, path and engine models, run the following from `rattle/` after bootstrapping.
+To check all ten SCTP models, run the following from `rattle/` after bootstrapping.
 
 ```sh
 (
     set -e
-    for crate in sctp sctp_window sctp_exchange sctp_path sctp_engine; do
+    for crate in sctp sctp_association sctp_control sctp_delivery sctp_transport \
+                 sctp_window sctp_exchange sctp_path sctp_engine sctp_lifecycle; do
         (cd "library/$crate" && ../../build/cargo/release/antt check --no-cache specs)
     done
 )
@@ -100,7 +105,7 @@ These commands check each `specs/` directory. Run the Bazel build to check the R
 
 ## Proof to RFC map
 
-The [machine-readable matrix](../tests/library/net/coverage/requirements.csv) indexes normative keywords in RFCs 3758, 6525, 6951 and 9260. For each mapped occurrence, read the scope before following its implementation, test and optional proof links. A single requirement can span several occurrences. Row counts alone cannot establish conformance.
+The [machine-readable matrix](../tests/library/net/coverage/requirements.csv) indexes requirement keywords in RFCs 3758, 4895, 5061, 6525, 6951 and 9260. The [inventory guide](../tests/library/net/coverage/README.md) explains how to reproduce it from the RFC Editor texts. For each mapped occurrence, read the scope before following its implementation, test and optional proof links. A single requirement can span several occurrences. Row counts alone cannot establish conformance.
 
 From `rattle/`, run the offline reference check with Python 3. Supply a baseline commit with `--base` to detect removed entries, downgraded coverage and missing proof links. The [CI workflow](../../.github/workflows/sctp-coverage.yml) checks the inventory, verifies evidence references and runs AnTT on the SCTP specifications. Use the local build and tests above to check executable contracts and exercise packet handling.
 

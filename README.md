@@ -1,11 +1,11 @@
 # Rattle
 
+This fork adds experimental [native Linux SCTP sockets](rattle/docs/SCTP.md) and a [user-space SCTP engine written in Rattle](rattle/docs/SCTP_ENGINE.md). The engine can keep several fragments in flight, [switch links and recover](rattle/docs/SCTP_ENGINE.md#test-failover-on-two-isolated-links), and handle [UDP port changes and authenticated address reconfiguration](rattle/docs/SCTP_MOBILITY.md). The [handshake walkthrough](rattle/docs/SCTP_HANDSHAKE.md) follows one RFC rule into the code and its proof. The [proof catalogue](rattle/docs/SCTP_PROOFS.md) explains the guarantees and assumptions, including [two-peer delivery through shutdown](rattle/docs/SCTP_PROOFS.md#lifecycle). The [RFC matrix](rattle/tests/library/net/coverage/README.md) tracks evidence and gaps. After [bootstrapping](rattle/docs/SCTP.md#bootstrap-from-scratch), run the [SCTP checks](rattle/tests/library/net/check-sctp.sh).
+
 Research preview. Not maintained and not accepting contributions.
 
 > [!WARNING]
 > Rattle is not security audited, so it should not be used for deployment or verification of untrusted or malicious code.
-
-This fork adds experimental [native Linux SCTP sockets](rattle/docs/SCTP.md) and a [user-space SCTP engine in Rattle](rattle/docs/SCTP_ENGINE.md). The engine can send multiple fragments of one record before waiting for an acknowledgement. With [multihoming](rattle/docs/SCTP_ENGINE.md#multihoming), it can retry on another configured path and return to the primary when it recovers. The [proof guide](rattle/docs/SCTP_ENGINE.md#what-the-proofs-cover) explains the path health and two-peer delivery models and their assumptions. The [RFC coverage matrix](rattle/tests/library/net/coverage/requirements.csv) tracks selected implementation, proof and test evidence alongside unmapped rules. After [bootstrapping](rattle/docs/SCTP.md#bootstrap-from-scratch), run the [SCTP checks](rattle/tests/library/net/check-sctp.sh).
 
 Rattle is a Rust-like, dependently-typed language with the following goals:
 

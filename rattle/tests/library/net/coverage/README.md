@@ -26,7 +26,7 @@ python3 test_coverage.py
 python3 check.py --base origin/main
 ```
 
-The checker validates the pinned index and resolves declaration names, named contracts and test attributes. For the [UDP fixture](../sctp_engine_udp.rt), a named test case must have a direct call in `main`. Comparing with a Git baseline rejects removed or downgraded rows and lost proof links. A refactor may change the target of a link if the new declaration resolves. Reviewers still need to confirm the new claim has the same meaning.
+The checker validates the pinned index and resolves declaration names, named contracts and test attributes. For the [UDP fixture](../sctp_engine_udp.rt), a named test case must have a direct call in `main`. The [two-link test](../sctp_links/src/main.rt) uses its standalone `main` entry point. Comparing with a Git baseline rejects removed or downgraded rows and lost proof links. A refactor may change the target of a link if the new declaration resolves. Reviewers still need to confirm the new claim has the same meaning.
 
 To audit the index against independent copies of the RFC texts, download the exact files into a temporary directory. [The extractor](inventory.py) checks each file's SHA-256 before comparing the ordered triples of identifier, line and keyword.
 

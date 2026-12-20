@@ -7,7 +7,7 @@ Use [`sctp_engine`](../library/sctp_engine) to drive an association from Rattle.
 Follow the [bootstrap instructions](SCTP.md#bootstrap-from-scratch) first. From `rattle/`, run the component checks and the deterministic packet tests with the following commands. These tests need no SCTP kernel listener.
 
 ```sh
-bazel build --define checked=off //library/sctp_engine
+bazel build --define checked=off //library/sctp_engine //library/sctp_lifecycle
 bazel test --define checked=off --nocache_test_results \
   //library/sctp_association:sctp_association_test \
   //library/sctp_control:sctp_control_test \
@@ -16,13 +16,45 @@ bazel test --define checked=off --nocache_test_results \
   //library/sctp_window:sctp_window_test \
   //library/sctp_exchange:sctp_exchange_test \
   //library/sctp_path:sctp_path_test \
+  //library/sctp_lifecycle:sctp_lifecycle_test \
   //library/sctp_engine:sctp_engine_test \
   //tests/library/net:sctp_engine_udp_test
 ```
 
-The [UDP test](../tests/library/net/sctp_engine_udp.rt) runs Rattle at both ends over IPv4 and IPv6 loopback. One client retries INIT on a second address after silence. The `multihomed_failover` cases intercept DATA on the primary, compare the retry byte for byte on the alternate, restore the primary with a heartbeat and check that the next record returns to it. They run with two IPv4 paths and with one IPv4 and one IPv6 path. The IPv4 case also checks that valid DATA sent to the wrong local socket is ignored.
+The [UDP test](../tests/library/net/sctp_engine_udp.rt) runs Rattle at both ends over IPv4 and IPv6 loopback. One client retries INIT on a second address after silence. The `multihomed_failover` cases intercept DATA on the primary, compare the retry byte for byte on the alternate, restore the primary with a heartbeat and check that the next record returns to it. They run with two IPv4 paths and with one IPv4 and one IPv6 path. The IPv4 case also checks that valid DATA sent to the wrong local socket is ignored. [Port rebinding](../tests/library/net/sctp_engine_udp.rt#L176) checks where a SACK goes after the peer changes its UDP source port. The [address change test](../tests/library/net/sctp_engine_udp.rt#L226) exercises tampering, loss of an acknowledgement, adding a path, switching the primary and deleting the path.
 
 The [packet tests](../library/sctp_engine/src/tests.rt) connect two endpoints using in-memory datagrams and explicit timestamps. For example, `packet_loss_matrix` explores all 256 combinations of DATA and SACK loss over the first four attempts and allows a successful fifth attempt. The four-fragment test exercises all 24 arrival orders, delivers each packet twice and returns acknowledgements newest first across TSN wrap. Other cases cover fast retransmission, withdrawn gap reports, cookie tampering, path failover and lost shutdown responses.
+
+### Test failover on two isolated links
+
+From `rattle/`, run the [two-link fixture](../tests/library/net/sctp_links/run.sh) after bootstrapping.
+
+```sh
+tests/library/net/sctp_links/run.sh
+```
+
+The script needs Linux user and network namespaces, virtual Ethernet pairs, `unshare`, `nsenter`, `ip` and `timeout`. It builds [one Rattle binary](../tests/library/net/sctp_links/src/main.rt) and runs separate client and server processes in fresh network namespaces. Each end has two independent virtual links. Only the test's primary interface is taken down. Neither end needs a kernel SCTP listener.
+
+The server confirms the alternate before signalling readiness. The client sets the primary's error limit to zero so one DATA timeout marks it inactive. It submits the second record while the primary is still selected, checks the switch to the alternate, then probes the restored primary with a heartbeat. The server checks the receiving socket for every DATA fragment as well as the sequence, stream, protocol identifier and bytes of each reassembled record.
+
+| Record | Expected ingress link | Payload |
+|---|---|---|
+| 0 | Primary, before interruption | 256 bytes |
+| 1 | Alternate, after the primary goes down | 16,384 bytes |
+| 2 | Primary, after the recovery heartbeat | 256 bytes |
+
+A successful run prints `client shutdown complete` and `server shutdown complete`. The script has a 30-second timeout. The [full checks with `--udp`](SCTP.md#tests) include this fixture.
+
+#### Optional physical bench
+
+Use two dedicated, isolated links between two test hosts. Keep the management connection separate. Give the client and server the addresses below, with a /30 prefix on each interface. The program binds UDP port 9899 on both links.
+
+| Link | Client | Server |
+|---|---|---|
+| Primary | `192.0.2.1` | `192.0.2.2` |
+| Alternate | `198.51.100.1` | `198.51.100.2` |
+
+Build with `bazel build --define checked=off //tests/library/net/sctp_links`. Use the resulting `bazel-bin/tests/library/net/sctp_links/sctp_links` executable on both x86-64 Linux hosts. Run `./sctp_links server` first and `./sctp_links client` on the other host once the server prints `listening`. At the client's `down` prompt, disconnect only the primary and enter `down`. At `up`, reconnect it, wait for carrier and enter `up`. The programs use a two-minute deadline. Check the same three records and both shutdown messages. A virtual-link pass leaves physical link behaviour untested.
 
 ### Test loss recovery against Linux SCTP
 
@@ -80,7 +112,7 @@ For example, configure the following two paths on loopback. On endpoint A, bind 
 | 0 | `127.0.0.1:9899` | `127.0.0.2:9899` |
 | 1 | `127.0.0.3:9899` | `127.0.0.4:9899` |
 
-The [UDP adapter](../library/sctp_engine/src/udp.rt) rotates through the sockets. It accepts a packet only when the receiving socket and the remote IP address and port match a configured pair. The multihomed constructor advertises the bound IP addresses in INIT and INIT ACK. UDP ports stay in the local path configuration as described in [RFC 6951 §5.1](https://www.rfc-editor.org/rfc/rfc6951#section-5.1) and [§5.3](https://www.rfc-editor.org/rfc/rfc6951#section-5.3).
+The [UDP adapter](../library/sctp_engine/src/udp.rt) rotates through the sockets. It first checks for an exact match on the receiving socket and peer IP address and port. By default, a valid packet with the expected nonzero tag can update a uniquely matched peer’s UDP source port. Call `set_rebinding(false)` to pin the ports. See [UDP rebinding and authenticated address changes](SCTP_MOBILITY.md) for the checks, exceptions and configuration. The multihomed constructor advertises the bound IP addresses in INIT and INIT ACK. UDP ports stay in the local path configuration as described in [RFC 6951 §5.1](https://www.rfc-editor.org/rfc/rfc6951#section-5.1) and [§5.3](https://www.rfc-editor.org/rfc/rfc6951#section-5.3).
 
 ### Confirmation and recovery
 
@@ -112,6 +144,20 @@ The sender keeps the original bytes for **all four chunks** because a peer can w
 
 ## What the proofs cover
 
+Start with [how a handshake proof works](SCTP_HANDSHAKE.md) for a step-by-step example. The [proof catalogue](SCTP_PROOFS.md) links each contract and theorem to its source and the relevant RFC text.
+
+### One association from opening to shutdown
+
+[`sctp_lifecycle::session`](../library/sctp_lifecycle/src/lib.rt#L92) replays an active opener and a responder. It uses the same [dispatch check](../library/sctp_association/src/lib.rt#L253) and [state transitions](../library/sctp_association/src/lib.rt#L93) as the packet handlers, the [exchange replay](../library/sctp_exchange/src/lib.rt#L50) below for one reliable record, and a close request while the record is queued. Its inputs are control chunk types, verification tags, cookie verdicts or reflection flags, and DATA and ACK events. Its outputs are the two phases, the sender's retired prefix, the receiver's contiguous prefix and its gap bitmap.
+
+* [`lifecycle_safety`](../library/sctp_lifecycle/specs/Lib.antt#L180) permits arbitrary finite loss. Each retired fragment has one admission. The receiver gets the original bytes once when complete. A closed opener requires a witnessed [handshake](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1) and retirement of all fragments. Joint closure additionally requires the [shutdown exchange](https://www.rfc-editor.org/rfc/rfc9260.html#section-9.2-14) in order.
+* [`lifecycle_progress`](../library/sctp_lifecycle/specs/Lib.antt#L274) assumes stable positive tags, successful setup and close responses and enough successful DATA rounds. Both sides then close after complete receipt and acknowledgement. If SHUTDOWN COMPLETE is lost, [`retry_complete`](../library/sctp_lifecycle/specs/Lib.antt#L265) covers a repeated SHUTDOWN ACK and the [reflected response](https://www.rfc-editor.org/rfc/rfc9260.html#section-8.4-3.5.1).
+* The [packet comparison](../library/sctp_engine/src/tests.rt#L747) drives two real `Endpoint` instances in memory through 64 loss schedules. It reverses the initial DATA fragments across TSN wrap, checks the retransmitted bytes, compares phases and acknowledgement state with replay at successive steps and checks that the record is delivered once. The schedules vary loss of COOKIE ACK, two DATA chunks, their SACKs and SHUTDOWN COMPLETE.
+
+The replay assumes that responses could have been generated by the peer in its current state, the cookie verdict is trustworthy and DATA events belong to this association. It abstracts away byte decoding, transport, timer scheduling and resource limits. Its endpoint pair opens once, sends one way and closes gracefully. Aborts and restarts are outside that argument.
+
+### Reliable delivery after establishment
+
 The [two-peer model](../library/sctp_exchange/specs/Lib.antt) starts with an established association and one reliable record split into immutable fragments. Each event selects a fragment, indicates whether its DATA arrives and supplies an acknowledgement bounded by the receiver’s contiguous prefix. This permits loss, duplicates, reordering and stale SACKs. The state tracks the sender’s acknowledged prefix, the receiver’s contiguous prefix and the receiver’s 64-bit gap bitmap.
 
 * **Safety for every finite trace.** `at_most_once` counts admissions of each fragment. `acknowledged_once` shows that every fragment retired by the sender was admitted exactly once. `ordered` gives the original fragment prefix in order, and `enqueue_once` counts a single transition to a complete record.
@@ -133,7 +179,7 @@ The [RFC coverage matrix](../tests/library/net/coverage/requirements.csv) and [o
 
 | Requirement | Executable contract | AnTT evidence |
 |---|---|---|
-| [RFC 9260 §§4–5](https://www.rfc-editor.org/rfc/rfc9260#section-4) and [§8.5](https://www.rfc-editor.org/rfc/rfc9260#section-8.5) | [`Machine`, `receive` and `execute`](../library/sctp_association/src/lib.rt) separate local requests from tagged network events. | [`handshake_invariant` and `forward_confirmed`](../library/sctp_association/specs/Lib.antt) require evidence of a validated COOKIE ECHO or the ordered active handshake in every finite trace that reaches establishment or shutdown. |
+| [RFC 9260 §§4–5](https://www.rfc-editor.org/rfc/rfc9260#section-4) and [§8.5](https://www.rfc-editor.org/rfc/rfc9260#section-8.5) | [`Machine`, `receive` and `execute`](../library/sctp_association/src/lib.rt) separate local requests from tagged network events. | [`handshake_invariant` and `forward_confirmed`](../library/sctp_association/specs/Lib.antt) require a COOKIE ECHO event supplied as valid or the ordered active handshake in every finite trace that reaches establishment or shutdown. |
 | [RFC 9260 §§5.1.1–5.1.5](https://www.rfc-editor.org/rfc/rfc9260#section-5.1.1) | [`negotiate` and `accept_cookie`](../library/sctp_control/src/lib.rt) limit streams and check authentication and lifetime. | [`fresh_cookie`](../library/sctp_control/specs/Lib.antt) requires a positive authentication result and a timestamp inside the validity interval. |
 | [RFC 9260 §§6.2](https://www.rfc-editor.org/rfc/rfc9260#section-6.2) and [6.7](https://www.rfc-editor.org/rfc/rfc9260#section-6.7) | [`Receiver::receive` and `gaps`](../library/sctp_delivery/src/lib.rt) update the receive window and encode inclusive gap offsets. | [`no_replay`, `no_skipped_ack` and `sack_exact`](../library/sctp_delivery/specs/Lib.antt) cover the receipt history and each of the 64 tracked positions. |
 | [RFC 9260 §§6.5–6.6](https://www.rfc-editor.org/rfc/rfc9260#section-6.5) and [§6.9](https://www.rfc-editor.org/rfc/rfc9260#section-6.9) | [`ready`, `advance`, `join` and `pop`](../library/sctp_delivery/src/lib.rt) govern sequence numbers, fragment concatenation and application delivery. | [`append_order` and `reconstruct`](../library/sctp_delivery/specs/Lib.antt) describe per-stream order and reassembly of a byte string split at arbitrary cuts. |
@@ -160,7 +206,7 @@ This model assumes that the engine credits acknowledgements to the right path an
 * **Progress depends on the network.** A live transfer needs a stable peer, sufficient receive credit, an active path and serviced timers. Successful rounds must occur before retry exhaustion. The trace abstracts away time, congestion scheduling and the retry limit. It assumes genuine receipts on one ordered stream and excludes interleaving across streams, resets and timed abandonment. Handshake and shutdown progress also require timely responses and a sender that can drain.
 * **Proof boundary.** The contracts check particular operations. Packet dispatch, timer scheduling, queues and I/O are exercised together in tests. A proof that every live execution follows the two-peer model remains open. Record availability does not imply that an application calls `pop()`. The [handshake](../library/sctp_engine/src/handshake.rt) uses a fresh per-endpoint key from `/dev/urandom`. The [MAC implementation](../library/sctp_engine/src/cookie.rt) has a known-answer test. Proofs assume correct authentication, peer identification, entropy, allocation and transport behavior. Cryptographic strength and constant-time execution remain outside their scope.
 * **Capacity is bounded.** The sender retains up to 64 DATA chunks from one record. Classic DATA records contain 1–16,384 payload bytes. The receive queue has 64 KiB of byte credit. The trace counts logical fragments with non-wrapping indices. Wire TSNs wrap at 32 bits and comparisons rely on the serial half-range assumption. Explicit FORWARD TSN skips have their own contract.
-* **Paths are configured in advance.** The application must verify that all destinations belong to the same peer. The engine does not [derive a peer list from received address parameters](https://www.rfc-editor.org/rfc/rfc9260#section-5.1.2), change the configured UDP port on receipt ([RFC 6951 §5.4](https://www.rfc-editor.org/rfc/rfc6951#section-5.4)) or support dynamic address reconfiguration (ASCONF). Use addresses that need no translation. [Legacy NAT traversal](https://www.rfc-editor.org/rfc/rfc6951#section-5.7) and per-path MTU discovery are outside this profile. The fixed maximum DATA chunk size is 1,152 bytes, including its 16-byte header.
+* **Path identity.** The application supplies the initial paths and must verify that they belong to the same peer. The engine does not [derive a peer list from INIT address parameters](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1.2). The UDP adapter supports [port rebinding and opt-in authenticated address changes](SCTP_MOBILITY.md). A verification tag alone provides no cryptographic peer authentication. The [SCTP-AUTH verifier](../library/sctp_engine/src/auth.rt#L159) checks address-change messages. Ordinary DATA remains unauthenticated. [Legacy NAT traversal](https://www.rfc-editor.org/rfc/rfc6951.html#section-5.7) and per-path MTU discovery are outside this profile. The fixed maximum DATA chunk size is 1,152 bytes, including its 16-byte header.
 * **Extensions cover a subset.** Use negotiated timed delivery only for ordered records fitting a single 1,136-byte payload. The deadline is an absolute time in the association's millisecond clock. A reset targets one outgoing stream on a drained association. Support for other reset forms, simultaneous open and association restart is outside this profile.
 
 Use this implementation on a trusted test network. The checks cover selected RFC properties. Full SCTP conformance and end-to-end delivery across arbitrary network failures remain unproved.
