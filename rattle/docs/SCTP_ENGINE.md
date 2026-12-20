@@ -20,7 +20,7 @@ bazel test --define checked=off --nocache_test_results \
   //tests/library/net:sctp_engine_udp_test
 ```
 
-The [UDP test](../tests/library/net/sctp_engine_udp.rt) runs Rattle at both ends over IPv4 and IPv6 loopback. Its IPv4 client starts with a silent path and retries on a second address.
+The [UDP test](../tests/library/net/sctp_engine_udp.rt) runs Rattle at both ends over IPv4 and IPv6 loopback. One client retries INIT on a second address after silence. The `multihomed_failover` cases intercept DATA on the primary, compare the retry byte for byte on the alternate, restore the primary with a heartbeat and check that the next record returns to it. They run with two IPv4 paths and with one IPv4 and one IPv6 path. The IPv4 case also checks that valid DATA sent to the wrong local socket is ignored.
 
 The [packet tests](../library/sctp_engine/src/tests.rt) connect two endpoints using in-memory datagrams and explicit timestamps. For example, `packet_loss_matrix` explores all 256 combinations of DATA and SACK loss over the first four attempts and allows a successful fifth attempt. The four-fragment test exercises all 24 arrival orders, delivers each packet twice and returns acknowledgements newest first across TSN wrap. Other cases cover fast retransmission, withdrawn gap reports, cookie tampering, path failover and lost shutdown responses.
 
@@ -41,7 +41,7 @@ The host needs SCTP with UDP encapsulation, permission to create user and networ
 
 ## Drive one association
 
-Add `//library/sctp_engine` and `//library/std` to the target's dependencies, as in the [client BUILD file](../tests/library/net/sctp_engine_peer/BUILD.bazel). Each [`UdpAssociation`](../library/sctp_engine/src/udp.rt) owns one socket and one endpoint. The [Rattle loopback fixture](../tests/library/net/sctp_engine_udp.rt) uses this wrapper at both ends. To connect to a Linux SCTP peer with UDP encapsulation, use the following setup inside an `io::Result` function.
+Add `//library/sctp_engine` and `//library/std` to the target's dependencies, as in the [client BUILD file](../tests/library/net/sctp_engine_peer/BUILD.bazel). Each [`UdpAssociation`](../library/sctp_engine/src/udp.rt) owns one endpoint and its UDP sockets. The [Rattle loopback fixture](../tests/library/net/sctp_engine_udp.rt) uses this wrapper at both ends. To connect to a Linux SCTP peer with UDP encapsulation, use the following setup inside an `io::Result` function.
 
 ```rattle
 use std::net::{SocketAddr, UdpSocket};
@@ -60,7 +60,38 @@ Here 9899 is the outer UDP destination, 29050 and 29051 are the inner local and 
 3. Read complete messages with `pop()`. Each carries a stream, optional sequence number, PPID, unordered flag and payload. Keep polling while waiting for acknowledgements or replies.
 4. Call `shutdown()` to start a graceful close, then continue polling until `endpoint().finished()`. Check `endpoint().failed()` to distinguish a failed association from a clean close.
 
-For a different transport, use [`Endpoint`](../library/sctp_engine/src/lib.rt) directly. Supply a monotonic time in milliseconds to `open`, `send`, `tick`, `input` and `shutdown`. Bind each path index to a prevalidated address for the same peer. Pass a complete SCTP packet to `input(bytes, path, now)` only after matching its network source. Call `tick(now)` even during silence. Drain `take_packet()` after every event and route each `Datagram` to its indicated path. The output queue holds 64 datagrams.
+For a different transport, use [`Endpoint`](../library/sctp_engine/src/lib.rt) directly. Supply a monotonic time in milliseconds to `open`, `send`, `tick`, `input` and `shutdown`. Bind each path index to a stable local and remote address pair for the same peer. Use `add_local_address(ip)` before the handshake to advertise local addresses. Pass a complete SCTP packet to `input(bytes, path, now)` only after matching the receiving interface and network source. Call `tick(now)` even during silence. Drain `take_packet()` after every event and route each `Datagram` to its indicated path. The output queue holds 64 datagrams.
+
+## Multihoming
+
+Use `UdpAssociation::multihomed(paths, local_port, peer_port, streams)` for **1–16 paths to the same peer**. Each element of `paths` pairs a bound `UdpSocket` with the peer's UDP `SocketAddr`. Its zero-based index identifies the path locally. Bind distinct, concrete local IP addresses. Both addresses in a pair must use the same IP family. For several destinations through one socket, use `UdpAssociation::new` with distinct peers of the socket's family.
+
+For example, configure the following two paths on loopback. On endpoint A, bind the sockets in the A column and supply the B column as their destinations. Reverse the pairs on B. Use inner SCTP ports 5010 and 5020 on A and swap them on B. Call `open()` on A and keep polling both ends, including during idle periods.
+
+| Path | A UDP address | B UDP address |
+|---|---|---|
+| 0 | `127.0.0.1:9899` | `127.0.0.2:9899` |
+| 1 | `127.0.0.3:9899` | `127.0.0.4:9899` |
+
+The [UDP adapter](../library/sctp_engine/src/udp.rt) rotates through the sockets. It accepts a packet only when the receiving socket and the remote IP address and port match a configured pair. The multihomed constructor advertises the bound IP addresses in INIT and INIT ACK. UDP ports stay in the local path configuration as described in [RFC 6951 §§5.1 and 5.3](https://www.rfc-editor.org/rfc/rfc6951#section-5.1).
+
+### Confirmation and recovery
+
+The [opener trusts the destinations supplied by its application](https://www.rfc-editor.org/rfc/rfc9260#section-5.4). On the passive end, the [state cookie](../library/sctp_engine/src/handshake.rt) authenticates the path used for INIT ACK. A COOKIE ECHO on another path does not confirm that path. The responder initially sends DATA only to the INIT ACK destination. Wait for `path_active(1)` on B before relying on the alternate for outbound DATA.
+
+Each [HEARTBEAT](../library/sctp_engine/src/heartbeat.rt) carries the path index, a send timestamp and a 128-bit nonce. To confirm a path, the peer must echo the complete Heartbeat Info on that path before the retransmission timeout (RTO). The engine permits one pending probe per path. By default it also probes idle paths after 30 seconds plus a jittered RTO, including inactive paths.
+
+| Operation on `UdpAssociation` | Effect |
+|---|---|
+| `primary()` and `endpoint().path()` | Read the preferred and currently selected paths. A retry can use an alternate while the preference stays unchanged. |
+| `set_primary(i)` | Select a confirmed, active path on an established association. Returns false if the change is invalid. |
+| `path_confirmed(i)`, `path_active(i)`, `path_errors(i)` | Check confirmation, eligibility for DATA and the error count. A previously confirmed path can become inactive. |
+| `set_path_limit(i, n)` | Mark the path inactive when the count exceeds `n`. The default of 5 permits five misses. Use 0 to test failure on the first miss. |
+| `set_heartbeat(i, Some(ms))` | Change the idle interval in milliseconds. `None` disables periodic idle probes. Initial verification and outstanding probes still apply. |
+| `heartbeat(i)` | Queue an immediate probe, even when periodic probes are off. Returns false if a probe is already pending. |
+| `take_path_event()` | Drain `PathEvent { path, state }` in order. States are `Confirmed`, `Inactive` and `Available`. The queue retains the latest 64 transitions. |
+
+A DATA timeout can move a retry to another active path before the original path crosses its failure threshold. Once inactive, a path's error count stops growing. A valid heartbeat reply clears its errors and restores the primary preference automatically if that path was the primary. Only missed heartbeats on the selected confirmed path count toward association failure. A silent standby can go down without terminating an otherwise healthy association.
 
 ## How the window moves
 
@@ -103,15 +134,22 @@ The [RFC coverage matrix](../tests/library/net/coverage/requirements.csv) and [o
 | [RFC 9260 §§6.3–6.4](https://www.rfc-editor.org/rfc/rfc9260#section-6.3), [§7.2](https://www.rfc-editor.org/rfc/rfc9260#section-7.2) and [§8.2](https://www.rfc-editor.org/rfc/rfc9260#section-8.2) | [`ack_timing`, `increase`, `timeout_window` and `active_path`](../library/sctp_transport/src/lib.rt) check RTT sampling, congestion arithmetic and path selection. | [`bounded_backoff` and the transport formulas](../library/sctp_transport/specs/Lib.antt) describe the timer and per-path decisions. |
 | [RFC 9260 §5.4](https://www.rfc-editor.org/rfc/rfc9260#section-5.4) and [§§8.1–8.3](https://www.rfc-editor.org/rfc/rfc9260#section-8.1) | [`Health::active`, `miss`, `ack` and `counts_against_association`](../library/sctp_path/src/lib.rt) distinguish path eligibility, destination errors and association errors. | [`available`, `miss` and `charge`](../library/sctp_path/specs/Lib.antt) specify the state changes. The `threshold` and `frozen` contracts check when a path becomes inactive and when its counter stops increasing. |
 | [RFC 9260 §3.3.5](https://www.rfc-editor.org/rfc/rfc9260#section-3.3.5) and [§8.3](https://www.rfc-editor.org/rfc/rfc9260#section-8.3) | [`validates` and `delay`](../library/sctp_path/src/lib.rt) check an echoed probe and schedule an idle heartbeat. | `sound` and `complete` require a nonempty byte-for-byte match at or after the send time and before expiry. [`jitter_bounds`](../library/sctp_path/specs/Lib.antt) bounds the delay to the configured interval plus 0.5–1.5 times the path's retransmission timeout. |
+| [RFC 9260 §5.4](https://www.rfc-editor.org/rfc/rfc9260#section-5.4) and [§6.4.1](https://www.rfc-editor.org/rfc/rfc9260#section-6.4.1) | [`initial_path` and `can_reply`](../library/sctp_engine/src/policy.rt) check passive confirmation and reply eligibility. [`preferred`](../library/sctp_path/src/lib.rt) picks a usable primary, current alternate or first available fallback. | The `passive` and `guarded` contracts constrain replies and confirmation. `primary_ready`, `stable` and `exhausted` check selection against the caller's blocked-path mask. |
 | [RFC 9260 §9.2](https://www.rfc-editor.org/rfc/rfc9260#section-9.2) | [`Retained::close`](../library/sctp_engine/src/retained.rt) derives the busy flag from queued work, retained DATA and reset state before calling [`Machine`](../library/sctp_association/src/lib.rt). | [`graceful_close`, `drain_before_send` and `shutdown_progress`](../library/sctp_association/specs/Lib.antt) require a drained sender for graceful termination and distinguish abort and retry exhaustion. |
 | [RFC 3758 §§3.5–3.6](https://www.rfc-editor.org/rfc/rfc3758#section-3.5) and [RFC 6525 §5.2.2](https://www.rfc-editor.org/rfc/rfc6525#section-5.2.2) | [`abandon` and `reset_ready`](../library/sctp_control/src/lib.rt) gate timed skips and stream resets. [`forward` and `reset_stream`](../library/sctp_delivery/src/lib.rt) update receive state. | [`reliable` and `reset_barrier`](../library/sctp_control/specs/Lib.antt) exclude abandonment of reliable data and require the expected request and cumulative TSN coverage before reset. |
+
+### Path health over time
+
+For one path and a fixed error limit, [`sctp_path::replay`](../library/sctp_path/src/lib.rt) applies the same acknowledgement and timeout operations as the engine. The [`history` and `threshold` proofs](../library/sctp_path/specs/Lib.antt) cover every finite sequence of these events. The path is inactive exactly when the consecutive misses since the last credited acknowledgement exceed the limit. `no_unconfirmed_data` requires an acknowledgement before an initially unconfirmed path becomes eligible. `recovery` shows that after an acknowledgement the remaining history behaves as if the path had just been confirmed. The [replay test](../library/sctp_path/src/tests.rt) checks every prefix of all 256 eight-event sequences at limit 2.
+
+This model assumes that the engine credits acknowledgements to the right path and counts each timer expiration once. The packet and UDP tests exercise that integration. A path health proof alone gives no guarantee that a packet will reach its peer.
 
 ### Assumptions and limits
 
 * **Progress depends on the network.** A live transfer needs a stable peer, sufficient receive credit, an active path and serviced timers. Successful rounds must occur before retry exhaustion. The trace abstracts away time, congestion scheduling and the retry limit. It assumes genuine receipts on one ordered stream and excludes interleaving across streams, resets and timed abandonment. Handshake and shutdown progress also require timely responses and a sender that can drain.
 * **Proof boundary.** The contracts check particular operations. Packet dispatch, timer scheduling, queues and I/O are exercised together in tests. A proof that every live execution follows the two-peer model remains open. Record availability does not imply that an application calls `pop()`. The [handshake](../library/sctp_engine/src/handshake.rt) uses a fresh per-endpoint key from `/dev/urandom`. The [MAC implementation](../library/sctp_engine/src/cookie.rt) has a known-answer test. Proofs assume correct authentication, peer identification, entropy, allocation and transport behavior. Cryptographic strength and constant-time execution remain outside their scope.
 * **Capacity is bounded.** The sender retains up to 64 DATA chunks from one record. Classic DATA records contain 1–16,384 payload bytes. The receive queue has 64 KiB of byte credit. The trace counts logical fragments with non-wrapping indices. Wire TSNs wrap at 32 bits and comparisons rely on the serial half-range assumption. Explicit FORWARD TSN skips have their own contract.
-* **Multihoming uses configuration.** Supply 1–16 trusted peer paths. The engine can change paths after a timeout. It relies on the application to validate addresses and does not discover new paths. The fixed maximum DATA chunk size is 1,152 bytes, including its 16-byte header.
+* **Paths are configured in advance.** The application must verify that all destinations belong to the same peer. The engine does not derive a peer list from received address parameters, change the configured UDP port on receipt ([RFC 6951 §5.4](https://www.rfc-editor.org/rfc/rfc6951#section-5.4)) or support dynamic address reconfiguration (ASCONF). Use addresses that need no translation. [Legacy NAT traversal](https://www.rfc-editor.org/rfc/rfc6951#section-5.7) and per-path MTU discovery are outside this profile. The fixed maximum DATA chunk size is 1,152 bytes, including its 16-byte header.
 * **Extensions cover a subset.** Use negotiated timed delivery only for ordered records fitting a single 1,136-byte payload. The deadline is an absolute time in the association's millisecond clock. A reset targets one outgoing stream on a drained association. Support for other reset forms, simultaneous open and association restart is outside this profile.
 
 Use this implementation on a trusted test network. The checks cover selected RFC properties. Full SCTP conformance and end-to-end delivery across arbitrary network failures remain unproved.
