@@ -5,7 +5,7 @@ Research preview. Not maintained and not accepting contributions.
 > [!WARNING]
 > Rattle is not security audited, so it should not be used for deployment or verification of untrusted or malicious code.
 
-This fork also contains experimental, Linux-kernel-backed SCTP support; see the [SCTP notes](rattle/docs/SCTP.md) for its scope, assumptions, bootstrap, and tests.
+This fork also contains experimental, Linux-kernel-backed SCTP support. See the [SCTP notes](rattle/docs/SCTP.md) for its scope, assumptions, bootstrap, and tests. Use the [unified SCTP test entry point](rattle/tests/library/net/check-sctp.sh) to run the local checks.
 
 Rattle is a Rust-like, dependently-typed language with the following goals:
 

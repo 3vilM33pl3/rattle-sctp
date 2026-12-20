@@ -40,6 +40,18 @@ bazel test --define checked=off //compiler/backend/refinement/linux/tests:linux_
 
 The loopback tests cover one-to-one and one-to-many associations, IPv4/IPv6, record boundaries, shutdown notifications, multihoming, and selected option behavior. `sctp_options` exercises option layouts and rejects oversized variable-length inputs. The test definitions require Linux SCTP and loopback access.
 
+The unified entry point runs the wire-model checks, Linux request checks, local library builds, and the grouped test targets above.
+
+```sh
+tests/library/net/check-sctp.sh
+tests/library/net/check-sctp.sh --udp
+tests/library/net/check-sctp.sh --rust-stage1 /path/to/rust-sctp/build/host/stage1
+```
+
+Pass `--udp` to run the private-network-namespace UDP encapsulation fixture. Pass `--rust-stage1 PATH` to compile and run the Rust interoperation peer with `PATH/bin/rustc`. The two options can be used together.
+
+The entry point uses Bazel's `--define checked=off` so these targets use local checking instead of taking release proofs. It uses `--nocache_test_results` so the test actions run again instead of reusing cached test results.
+
 For cross-compiler interoperation, first build the referenced rust-sctp fork and pass its stage-1 directory.
 
 ```sh
