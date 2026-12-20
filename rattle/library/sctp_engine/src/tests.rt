@@ -421,3 +421,55 @@ fn live_window_agrees_with_two_peer_replay_at_every_step() {
         assert!(delivered && !a.failed() && b.pop().is_none());
     }
 }
+
+// Deterministic loss and reordering on both legs for the first six
+// batches, then a fair suffix. Eight successive records share an
+// association so stale per-path, stream or recovery state is observable.
+fn draw(seed: &mut u32) -> u32 {
+    *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+    *seed >> 8
+}
+
+#[test]
+fn ordered_stream_with_loss_and_reordering() {
+    for trial in 0..512 {
+        let mut seed = trial;
+        let (mut a,mut b) = connected();
+        let mut now = 5u64;
+        for record in 0..8 {
+            let len = (draw(&mut seed) as usize % 16384)+1;
+            let mut original = Vec::new();
+            for k in 0..len { original.push(((k+record as usize)%251) as u8); }
+            assert!(a.send(now,1,71,false,None,&original));
+            let mut count = 0;
+            for turn in 0..128 {
+                if !a.busy() { break; }
+                let mut batch = Vec::new();
+                while let Some(d) = a.take_packet() { batch.push(d); }
+                while !batch.is_empty() {
+                    let d = batch.swap_remove(draw(&mut seed) as usize%batch.len());
+                    if turn < 6 && draw(&mut seed)%4 == 0 {continue;}
+                    now += 1;
+                    b.input(&d.bytes,d.path,now);
+                    if draw(&mut seed)%5 == 0 { b.input(&d.bytes,d.path,now); }
+                    while let Some(m) = b.pop() {
+                        assert!(m.payload == original && m.sequence == Some(record));
+                        count += 1;
+                    }
+                }
+                while let Some(d) = b.take_packet() { batch.push(d); }
+                while !batch.is_empty() {
+                    let d = batch.swap_remove(draw(&mut seed) as usize%batch.len());
+                    if turn < 6 && draw(&mut seed)%4 == 0 {continue;}
+                    now += 1;
+                    a.input(&d.bytes,d.path,now);
+                }
+                if a.busy() && a.outbox.is_empty() {
+                    now += 70000;
+                    a.tick(now);
+                }
+            }
+            assert!(!a.failed() && !a.busy() && count == 1,"trial {} record {} delivered {}",trial,record,count);
+        }
+    }
+}

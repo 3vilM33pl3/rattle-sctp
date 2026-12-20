@@ -624,13 +624,13 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/6.5/05,4211,MUST,partial,Advance ordered SSN once per complete record in the reliable model,library/sctp_engine/src/sender.rt#finish_record,library/sctp_exchange/specs/Lib.antt#stream_prefix,library/sctp_engine/src/tests.rt#timed_skip_and_reset_after_loss
 9260/6.5/06,4214,MUST,unmapped,,,,
 9260/6.5/07,4215,MUST NOT,unmapped,,,,
-9260/6.6/01,4219,MUST,partial,Ordered delivery is a prefix of submitted records under arbitrary finite loss,library/sctp_delivery/src/lib.rt#release,library/sctp_exchange/specs/Lib.antt#stream_prefix,library/sctp_delivery/src/tests.rt#independent_streams_and_unordered_bypass
+9260/6.6/01,4219,MUST,partial,Ordered delivery is a prefix of submitted records under arbitrary finite loss,library/sctp_delivery/src/lib.rt#release,library/sctp_exchange/specs/Lib.antt#stream_prefix,library/sctp_engine/src/tests.rt#ordered_stream_with_loss_and_reordering
 9260/6.6/02,4222,MUST,partial,Hold ordered DATA behind an SSN gap,library/sctp_delivery/src/lib.rt#ready,library/sctp_delivery/src/lib.rt#ready:unnamed,library/sctp_engine/src/tests.rt#data_gap_and_duplicate_sack
 9260/6.6/03,4240,MAY,unmapped,,,,
 9260/6.6/04,4246,MUST,partial,Ignore SSN on unordered DATA,library/sctp/src/lib.rt#ordered_sequence,library/sctp/src/lib.rt#ordered_sequence:unnamed,library/sctp/src/tests.rt#unordered_data_ignores_the_wire_sequence
 9260/6.7/01,4256,SHOULD,partial,Report a gap without waiting for more DATA,library/sctp_engine/src/input.rt#on_data,library/sctp_delivery/specs/Lib.antt#sack_exact,library/sctp_engine/src/tests.rt#three_distinct_reports_repair_one_hole_before_t3
 9260/6.7/02,4268,SHOULD,unmapped,,,,
-9260/6.7/03,4272,MUST,partial,Each fragment retired by an authentic modeled cumulative ACK was received exactly once,library/sctp_engine/src/retained.rt#apply,library/sctp_exchange/specs/Lib.antt#retired_once,library/sctp_engine/src/tests.rt#invalid_gap_cannot_commit_a_valid_prefix_or_change_credit
+9260/6.7/03,4272,MUST,partial,Each fragment retired by an authentic modeled cumulative ACK was received exactly once,library/sctp_engine/src/retained.rt#apply,library/sctp_exchange/specs/Lib.antt#retired_once,library/sctp_engine/src/tests.rt#live_window_agrees_with_two_peer_replay_at_every_step
 9260/6.7/04,4276,MUST,partial,Recognize missing chunks below the highest newly acknowledged TSN,library/sctp_window/src/lib.rt#evidence,library/sctp_window/src/lib.rt#evidence:eligible,library/sctp_engine/src/tests.rt#withdrawn_gap_becomes_retransmittable
 9260/6.7/05,4278,MUST,partial,Count new miss indications up to the fast retransmission threshold,library/sctp_window/src/lib.rt#missing,library/sctp_window/src/lib.rt#missing:count,library/sctp_engine/src/tests.rt#three_distinct_reports_repair_one_hole_before_t3
 9260/6.7/06,4303,MUST,unmapped,,,,
