@@ -5,6 +5,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Rattle.sctp_engine.specs use retired_prefix, receive_refines
 from Rattle.core.specs.Lemmas.Auto use auto
 pub from Rattle.core.specs.Lemmas.Auto use with_lists as retained-impl-Retained-stage-default_tactic
+pub from Rattle.core.specs.Lemmas.Auto use with_exact_clones as retained-impl-Retained-4-datagram-default_tactic
 pub ruleset retained-impl-Retained-3-apply-default_tactic = (auto, retired_prefix)
 
 pub receipt-consume-returns-clause-refines {𝓁} : receipt-consume-returns-clause-refines-goal {𝓁}

@@ -73,7 +73,7 @@ impl Retained {
     }
 
     #[total]
-    pub(super) fn retire(&mut self, ack: u32) -> bool
+    fn retire(&mut self, ack: u32) -> bool
         ensures valid { result ≡ leb (distance self.old.through ack) (length self.old.frames) }
         ensures rejected { result ≡ false → self.new ≡ self.old }
         ensures accepted {
@@ -145,5 +145,40 @@ impl Retained {
         }
         if n > 0 && !self.retire(ack) { return None; }
         Some(n)
+    }
+}
+
+impl Retained {
+    /// RFC 9260 §§3.1, 6.3.3. Original DATA and retransmissions both
+    /// use this encoder. Everything after the common header is exactly
+    /// the retained frame, including TSN, flags, payload and padding.
+    #[total]
+    pub(super) fn datagram(&self, index: usize, local: u16, peer: u16, tag: u32) -> Option<Vec<u8>>
+        ensures exact {
+            (bytes : _) → result ≡ Some bytes → at self.now.frames index ≡ Some (drop 12 bytes)
+        }
+        ensures available { index < length self.now.frames → result ≢ None }
+    {
+        let frame = self.replay(index)?;
+        let [a,b] = local.to_be_bytes();
+        let [c,d] = peer.to_be_bytes();
+        let [e,f,g,h] = tag.to_be_bytes();
+        let mut bytes = vec![a,b,c,d,e,f,g,h,0,0,0,0];
+        bytes.extend_from_slice(frame);
+        let crc = sctp::crc32c(&bytes);
+        bytes[8..12].copy_from_slice(&crc.to_le_bytes());
+        Some(bytes)
+    }
+
+    /// RFC 9260 §9.2. Neither a peer ACK nor a COMPLETE may close
+    /// an association with retained DATA. ABORT is a separate action.
+    #[total]
+    pub(super) fn peer_close(&self, machine: &mut sctp_association::Machine,
+            queued: bool, reset: bool, event: u8, tag: u32, local: u32, peer: u32, reflected: bool)
+        ensures safe {
+            0 < machine.old.phase → 0 < length self.now.frames → machine.new.phase ≡ 0 → event ≡ 11
+        }
+    {
+        machine.network(event,self.busy(queued,reset),tag,local,peer,reflected,false);
     }
 }

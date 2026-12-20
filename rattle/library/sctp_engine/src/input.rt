@@ -31,9 +31,8 @@ impl Endpoint {
             _ => state::SHUTDOWN_COMPLETE,
         };
         if c[0] == 7 && !self.acknowledge(word(c, 4), None, &[], now) { return; }
-        let busy = self.busy();
-        self.control.network(event, busy, tag,
-                                    self.local_tag, self.peer_tag, reflected, false);
+        self.retained.peer_close(&mut self.control,self.record.is_some(),self.resetting.is_some(),
+                                 event,tag,self.local_tag,self.peer_tag,reflected);
         if self.state() == state::CLOSED {
             if c[0] == 8 { self.emit(path, self.peer_tag, &chunk(14, 0, &[])); }
             self.finish(false);

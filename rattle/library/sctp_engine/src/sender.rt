@@ -132,8 +132,7 @@ impl Endpoint {
     // Both transmissions read the same retained DATA, including flags and
     // alignment. Only the selected address and local time are mutable.
     fn dispatch(&mut self, i: usize, path: u16, now: u64, retry: bool) {
-        let frame = self.retained.replay(i).unwrap();
-        let bytes = super::packet::packet(self.local, self.peer, self.peer_tag, frame);
+        let bytes = self.retained.datagram(i,self.local,self.peer,self.peer_tag).unwrap();
         self.outbox.push(super::Datagram { path, bytes });
         let s = &mut self.slots[i];
         s.sent = now;
