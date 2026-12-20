@@ -170,3 +170,47 @@ fn forward_discards_incomplete_and_wraps() {
     assert_eq!(r.pop().unwrap().payload.as_slice(), b"ok");
     assert!(r.pop().is_none());
 }
+
+#[test]
+fn full_window_reversed_across_wrap() {
+    let base = 0xffffffe0u32;
+    let mut r = Receiver::new(base, 1);
+    // Exercise every slot while keeping a hole at the cumulative ACK.
+    for i in 0u16..64 {
+        let ssn = 63u16.wrapping_sub(i);
+        let tsn = base.wrapping_add(ssn as u32);
+        assert!(r.receive(tsn, 0, ssn, 77, 3, &ssn.to_be_bytes()));
+        assert!(r.duplicate(tsn));
+        assert!(!r.receive(tsn, 0, ssn, 77, 3, b"duplicate"));
+        if ssn > 0 {
+            assert_eq!(r.gaps(), vec![(ssn.wrapping_add(1), 64)]);
+            assert!(r.pop().is_none());
+        }
+    }
+    assert_eq!(r.cumulative(), 31);
+    assert!(r.gaps().is_empty());
+    for i in 0u16..64 {
+        let m = r.pop().unwrap();
+        assert_eq!(m.sequence, Some(i));
+        assert_eq!(m.payload.as_slice(), &i.to_be_bytes());
+    }
+    assert_eq!(r.window(), 65536);
+    assert!(r.pop().is_none());
+}
+
+#[test]
+fn oversize_join_is_atomic() {
+    let mut r = Receiver::new(9, 1);
+    let part = vec![1u8; 8192];
+    assert!(r.receive(9, 0, 0, 2, 2, &part));
+    assert!(r.receive(11, 0, 0, 2, 1, &part));
+    assert_eq!(r.window(), 49152);
+    assert!(!r.receive(10, 0, 0, 2, 0, b"extra byte"));
+    assert_eq!(r.cumulative(), 9);
+    assert_eq!(r.gaps(), vec![(2, 2)]);
+    assert!(!r.duplicate(10));
+    assert!(r.pop().is_none());
+    assert_eq!(r.window(), 49152);
+    assert!(r.forward(11, 0, 0));
+    assert_eq!(r.window(), 65536);
+}
