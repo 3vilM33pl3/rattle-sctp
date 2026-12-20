@@ -1,5 +1,17 @@
 -- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.sctp_path.crate.given use replay-given
+from Rattle.sctp_path.specs use initial, run
+from std.Path use ◌≡◌
 
 abbrev pub first-size : ℕ → ℕ → ℕ → ℕ
 first-size index count blocked = count - index
+
+abbrev pub replay {𝓁} : replay-given {𝓁, _}
+replay = record {
+    loop-event = λ now.
+        run now.limit (now.health.verified, now.health.down, now.health.failures) now.event-iterator
+            ≡ run now.limit (initial now.confirmed) now.events.now;
+}

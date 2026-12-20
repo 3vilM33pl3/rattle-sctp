@@ -185,3 +185,24 @@ pub fn preferred(primary: u16, current: u16, count: u16, blocked: u32) -> Option
     if current < count && (blocked >> current) % 2 == 0 { return Some(current); }
     first(0, count, blocked)
 }
+
+/// RFC 9260 §§5.4, 8.2–8.3. Replay credited acknowledgements (true)
+/// and timer misses (false) in chronological order, using the same
+/// transitions as the association. The threshold is fixed for this trace.
+#[total]
+pub fn replay(confirmed: bool, limit: u32, events: &[bool]) -> Health
+    ensures model {
+        (result.verified, result.down, result.failures) ≡
+            specs.run limit (specs.initial confirmed) events.now
+    }
+    ensures history {
+        (result.verified, result.down, result.failures) ≡
+            specs.summary limit (confirmed || specs.observed events.now) (specs.streak 0 events.now)
+    }
+{
+    let mut health = Health::new(confirmed);
+    for &event in events {
+        if event { health.ack(); } else { health.miss(limit); }
+    }
+    health
+}

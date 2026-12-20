@@ -2,10 +2,12 @@
 -- RFC 9260 §§5.4, 8.1–8.3. Confirmation is distinct from reachability.
 -- A path can be idle and unconfirmed, or confirmed and temporarily down.
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
-from native.Bool use leb
+from native.Bool use leb, ltb
 from native.Nat use mod-lt
-from std.Bool use Bool, cond, true, false, not, ◌&&◌
-from std.Path use ◌≡◌
+from std.Bool use Bool, cond, true, false, not, ◌&&◌, ◌||◌
+from std.Path use refl, ◌≡◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from native.List use length
 
 abbrev pub State : Type 0
 State = Bool × Bool × ℕ
@@ -40,3 +42,92 @@ jitter_bounds interval rto random =
 -- A set bit denotes an unavailable path (unconfirmed or inactive).
 abbrev pub flag : ℕ → ℕ → ℕ
 flag mask i = (mask / 2 ^ i) % 2
+
+-- RFC 9260 §§5.4, 8.2–8.3. A true event records evidence credited to
+-- this path. False records a T3 or heartbeat expiry. Discarded, forged,
+-- or expired replies cannot supply evidence. Each timer is serviced once.
+abbrev pub step : ℕ → State → Bool → State
+step limit s ack = cond ack (initial true) (miss limit s)
+
+abbrev pub run : ℕ → State → List Bool → State
+run limit s [] = s
+run limit s (event ∷ events) = run limit (step limit s event) events
+
+-- Reference history. Track whether a path has ever been confirmed and
+-- count misses since the latest ACK without saturation or early stopping.
+abbrev pub observed : List Bool → Bool
+observed [] = false
+observed (event ∷ events) = event || observed events
+
+abbrev pub streak : ℕ → List Bool → ℕ
+streak n [] = n
+streak n (event ∷ events) = streak (cond event 0 (n + 1)) events
+
+abbrev pub summary : ℕ → Bool → ℕ → State
+summary limit verified n =
+    (verified, ltb limit n, min 4294967295 (min n (limit + 1)))
+
+pub step_summary : (limit : ℕ) (verified : Bool) (n : ℕ) (ack : Bool) →
+    limit ≤ 4294967295 →
+    step limit (summary limit verified n) ack ≡
+        summary limit (verified || ack) (cond ack 0 (n + 1))
+step_summary limit verified n true bound = grind
+step_summary limit verified n false bound = grind
+
+pub suffix : (limit : ℕ) (verified : Bool) (n : ℕ) (events : List Bool) →
+    limit ≤ 4294967295 →
+    run limit (summary limit verified n) events ≡
+        summary limit (verified || observed events) (streak n events)
+suffix limit verified n [] bound = grind
+suffix limit verified n (event ∷ events) bound =
+    let tail = suffix limit (verified || event) (cond event 0 (n + 1)) events bound in
+    grind (step_summary limit verified n event bound, tail)
+
+pub history : (limit : ℕ) (verified : Bool) (events : List Bool) →
+    limit ≤ 4294967295 →
+    run limit (initial verified) events ≡
+        summary limit (verified || observed events) (streak 0 events)
+history limit verified events bound =
+    let start : initial verified ≡ summary limit verified 0 = grind in
+    rw start (suffix limit verified 0 events bound)
+
+pub no_unconfirmed_data : (limit : ℕ) (events : List Bool) →
+    limit ≤ 4294967295 →
+    available (run limit (initial false) events) ≡ true → observed events ≡ true
+no_unconfirmed_data limit events bound usable = grind (history limit false events bound)
+
+pub threshold : (limit : ℕ) (verified : Bool) (events : List Bool) →
+    limit ≤ 4294967295 →
+    (run limit (initial verified) events).1 ≡ ltb limit (streak 0 events)
+threshold limit verified events bound = grind (history limit verified events bound)
+
+pub append : (limit : ℕ) (s : State) (before after : List Bool) →
+    run limit s (before ++ after) ≡ run limit (run limit s before) after
+append limit s [] after = refl
+append limit s (event ∷ rest) after = append limit (step limit s event) rest after
+
+-- A valid ACK recovers the path, even after an arbitrary failed prefix.
+-- Its future behavior is identical to a newly confirmed path.
+pub recovery : (limit : ℕ) (s : State) (before after : List Bool) →
+    run limit s (before ++ true ∷ after) ≡ run limit (initial true) after
+recovery limit s before after = append limit s before (true ∷ after)
+
+pub consecutive : (n : ℕ) (events : List Bool) → observed events ≡ false →
+    streak n events ≡ n + length events
+consecutive n [] silent = omega
+consecutive n (true ∷ events) silent = grind
+consecutive n (false ∷ events) silent = grind (consecutive (n + 1) events silent)
+
+-- Failure follows after strictly more than Path.Max.Retrans consecutive
+-- timeouts. Non-response never confirms an address.
+pub failure : (limit : ℕ) (verified : Bool) (events : List Bool) →
+    limit ≤ 4294967295 → observed events ≡ false → limit < length events →
+    run limit (initial verified) events ≡ (verified, true, min 4294967295 (limit + 1))
+failure limit verified events bound silent exceeded =
+    grind (history limit verified events bound, consecutive 0 events silent)
+
+-- RFC 9260 §§5.4, 8.1. Neither a verification failure nor the loss
+-- of a heartbeat on an unused alternate can exhaust association retries.
+pub association_scope : (confirmed current : Bool) →
+    charge confirmed current ≡ true → (confirmed ≡ true) × (current ≡ true)
+association_scope confirmed current counted = grind
