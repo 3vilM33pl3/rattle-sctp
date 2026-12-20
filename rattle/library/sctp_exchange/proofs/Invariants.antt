@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.sctp_exchange.crate.given use replay-given
+from Rattle.sctp_exchange.specs use initial, run, bounded
+from std.Path use ◌≡◌
+
+abbrev pub replay {𝓁} : replay-given {𝓁, _}
+replay = record {
+    loop-event = λ now.
+        (bounded now.n now.state) ×
+        (run now.n now.state now.event-iterator ≡ run now.n initial now.events.now);
+}

@@ -16,3 +16,37 @@ fn serial_lift_and_cumulative_discharge() {
     assert!(!cumulatively_acked(base, base, 62));
     assert!(cumulatively_acked(base, base, 61));
 }
+
+#[test]
+fn independent_data_and_ack_loss_with_reordering() {
+    let events = [
+        (2, true, 3),  // gap at zero
+        (1, true, 3),  // another buffered fragment
+        (1, true, 3),  // duplicate
+        (0, false, 3), // no ACK can cover zero yet
+        (0, true, 0),  // record complete, SACK lost
+        (0, true, 2),  // duplicate DATA and a delayed partial ACK
+        (1, false, 1), // stale ACK cannot move the sender backwards
+        (2, true, 3),  // recover final SACK
+    ];
+    assert_eq!(replay(3, &events[..4]), (0, 0, 6));
+    assert_eq!(replay(3, &events[..5]), (0, 3, 0));
+    assert_eq!(replay(3, &events[..7]), (2, 3, 0));
+    assert_eq!(replay(3, &events), (3, 3, 0));
+}
+
+#[test]
+fn two_full_reverse_windows() {
+    let mut events = Vec::new();
+    for base in [0u32, 64] {
+        events.push((base + 64, true, 128)); // outside window
+        for offset in (0..64).rev() {
+            events.push((base + offset, true, 128));
+        }
+        assert_eq!(replay(128, &events), (base + 64, base + 64, 0));
+    }
+    events.push((0, true, 0));
+    events.push((u32::MAX, true, u32::MAX));
+    assert_eq!(replay(128, &events), (128, 128, 0));
+    assert_eq!(replay(0, &events), (0, 0, 0));
+}

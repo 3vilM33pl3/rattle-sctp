@@ -21,3 +21,42 @@ pub fn cumulatively_acked(base: u32, tsn: u32, ack: u32) -> bool
 {
     in_window(base, ack, 64) && tsn.wrapping_sub(base) <= ack.wrapping_sub(base)
 }
+
+/// Events name an immutable fragment, indicate whether DATA arrives and
+/// specify how much of the ACK reaches the sender (0 = loss, n = fresh).
+/// Project onto one ordered record and assume adequate byte credit. The
+/// lifted offsets are record-relative. The same production slot and credit
+/// functions handle duplicates, gaps and contiguous runs.
+#[total]
+fn advance(n: u16, s: (u32, u32, u64), event: (u32, bool, u32)) -> (u32, u32, u64)
+    requires { s.1 ≤ n }
+    ensures { result ≡ specs.step n s event }
+{
+    let (sender, next, mask) = s;
+    let (index, arrives, ack) = event;
+    let (through, gaps) = if arrives && index < n as u32
+        && sender <= index && in_window(sender, index, 64)
+        && next <= index && sctp_delivery::slot(mask, index - next) < 64 {
+        sctp_delivery::credit(next, mask, index - next)
+    } else {
+        (next, mask)
+    };
+    (sender.max(through.min(ack)), through, gaps)
+}
+
+/// Replay an arbitrary finite two-endpoint exchange. The result is
+/// (sender acknowledged prefix, receiver contiguous prefix, gap bitmap).
+#[total]
+pub fn replay(n: u16, events: &[(u32, bool, u32)]) -> (u32, u32, u64)
+    ensures model { result ≡ specs.run n specs.initial events.now }
+    ensures bounds { (result.0 ≤ result.1) × (result.1 ≤ n) }
+    ensures acknowledged {
+        (i : ℕ) → i < result.0 → specs.admissions n specs.initial events.now i ≡ 1
+    }
+{
+    let mut state = (0u32, 0u32, 0u64);
+    for &event in events {
+        state = advance(n, state, event);
+    }
+    state
+}
