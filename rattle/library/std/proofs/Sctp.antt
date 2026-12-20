@@ -1,0 +1,33 @@
+-- RFC 6458 §§8.1.9 and 8.3.1. The primary address uses the current association (ID zero).
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from native.List use drop, replicate, set, take, take-take
+from native.Nat use min-eq_left
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub zero_id : take 4 (replicate {A = ℕ} 132 0) ≡ [ 0, 0, 0, 0 ]
+unfolding replicate
+zero_id = refl
+
+pub prefix : (n : ℕ) → take 4 (take (4 + n) (replicate {A = ℕ} 132 0)) ≡ [ 0, 0, 0, 0 ]
+prefix n = take-take 4 (4 + n) (replicate {A = ℕ} 132 0)
+    ∙ ap (λ i. take i (replicate {A = ℕ} 132 0)) (min-eq_left omega) ∙ zero_id
+
+pub preserve_id : (xs ys : List ℕ) → take 4 (([ 0, 0, 0, 0 ] ++ xs) ++ ys) ≡ [ 0, 0, 0, 0 ]
+preserve_id xs ys = refl
+
+-- RFC 6951 §5. Linux places sockaddr_storage at offset 8 and the UDP port at 136.
+abbrev pub layout : ℕ → ℕ → ℕ → List ℕ
+layout family high low = set (set (set (replicate 144 0) 8 family) 136 high) 137 low
+
+pub family_bytes : (family high low : ℕ) → take 2 (drop 8 (layout family high low)) ≡ [ family, 0 ]
+unfolding replicate
+family_bytes family high low = refl
+
+pub port_bytes : (family high low : ℕ) → take 2 (drop 136 (layout family high low)) ≡ [ high, low ]
+unfolding replicate
+port_bytes family high low = refl
+
+pub ruleset primary = (auto, zero_id, prefix, preserve_id)
+pub ruleset udp = (auto, family_bytes, port_bytes)

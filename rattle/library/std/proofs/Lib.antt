@@ -14,6 +14,10 @@ pub mod Exponent
 pub mod Joining
 pub mod Laws
 pub mod Splicing
+pub mod Sctp
+pub from Rattle.std.crate.proofs.Sctp use
+    primary as net-sctp-options-encoding-primary-default_tactic,
+    udp as net-sctp-options-encoding-udp_port-default_tactic
 pub mod Text
 pub from Rattle.std.crate.proofs.Collections.Rows.Holding {𝓁} use
     in_rows as collections-btree_map-row-impl-default_tactic
