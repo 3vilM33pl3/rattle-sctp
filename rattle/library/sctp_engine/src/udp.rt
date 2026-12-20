@@ -9,14 +9,15 @@ use std::time::{Duration, Instant};
 
 pub struct UdpAssociation {
     // Several peer addresses can share a bound local interface.
-    sockets: Vec<UdpSocket>,
-    next_socket: usize,
-    routes: Vec<usize>,
+    pub(super) sockets: Vec<UdpSocket>,
+    pub(super) next_socket: usize,
+    pub(super) routes: Vec<usize>,
     rebinding: bool,
-    peers: Vec<SocketAddr>,
+    pub(super) changes: super::asconf::Changes,
+    pub(super) peers: Vec<SocketAddr>,
     started: Instant,
-    endpoint: Endpoint,
-    buffer: Vec<u8>,
+    pub(super) endpoint: Endpoint,
+    pub(super) buffer: Vec<u8>,
 }
 
 impl UdpAssociation {
@@ -73,7 +74,7 @@ impl UdpAssociation {
         } else {
             for socket in &sockets { socket.set_nonblocking(true)?; }
         }
-        Ok(Self { sockets, next_socket: 0, routes, rebinding: true, peers, started: Instant::now(), endpoint, buffer: vec![0; 65536] })
+        Ok(Self { sockets, next_socket: 0, routes, rebinding: true, changes: super::asconf::Changes::new(), peers, started: Instant::now(), endpoint, buffer: vec![0; 65536] })
     }
 
     /// RFC 4895 and RFC 5061. Install the endpoint-pair key before INIT.
@@ -95,6 +96,7 @@ impl UdpAssociation {
     pub fn set_rebinding(&mut self, enabled: bool) { self.rebinding = enabled; }
 
     pub fn peer_addr(&self, path: u16) -> Option<SocketAddr> {
+        if !self.endpoint.present(path) { return None; }
         self.peers.get(path as usize).copied()
     }
 
@@ -104,7 +106,7 @@ impl UdpAssociation {
         let mut candidate = None;
         let mut unique = true;
         for i in 0..self.peers.len() {
-            if self.routes[i] != socket { continue; }
+            if self.routes[i] != socket || !self.endpoint.present(i as u16) { continue; }
             let mut peer = self.peers[i];
             if peer == source { return Some(i); }
             peer.set_port(source.port());
@@ -128,7 +130,7 @@ impl UdpAssociation {
     pub fn now(&self) -> u64 { self.started.elapsed().as_millis() as u64 }
     pub fn endpoint(&self) -> &Endpoint { &self.endpoint }
     pub fn open(&mut self) -> bool { let now = self.now(); self.endpoint.open(now) }
-    pub fn shutdown(&mut self) -> bool { let now = self.now(); self.endpoint.shutdown(now) }
+    pub fn shutdown(&mut self) -> bool { let now = self.now(); !self.address_pending() && self.endpoint.shutdown(now) }
     pub fn primary(&self) -> u16 { self.endpoint.primary() }
     pub fn set_primary(&mut self, path: u16) -> bool { self.endpoint.set_primary(path) }
     pub fn path_active(&self, path: u16) -> bool { self.endpoint.path_active(path) }
@@ -200,6 +202,7 @@ impl UdpAssociation {
     pub fn poll(&mut self) -> io::Result<()> {
         let now = self.now();
         self.endpoint.tick(now);
+        self.retry_change(now);
         self.flush()?;
         let count = self.sockets.len();
         for _ in 0..count {
@@ -209,7 +212,11 @@ impl UdpAssociation {
                 Ok((n, source)) => {
                     if let Some(index) = self.ingress(i,source,n) {
                         let now = self.now();
-                        self.endpoint.input(&self.buffer[..n], index as u16, now);
+                        if n >= 16 && self.buffer[12] == 15 {
+                            self.receive_change(index as u16,n,now)?;
+                        } else {
+                            self.endpoint.input(&self.buffer[..n], index as u16, now);
+                        }
                     }
                     return self.flush();
                 }

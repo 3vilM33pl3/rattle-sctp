@@ -225,6 +225,8 @@ impl Endpoint {
 }
 
 mod mobility;
+mod asconf;
+pub use asconf::{AddressChange,AddressResult};
 mod udp;
 pub use udp::UdpAssociation;
 

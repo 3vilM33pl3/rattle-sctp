@@ -1,0 +1,362 @@
+// SPDX-License-Identifier: Apache-2.0
+//! RFC 5061 §§4–5. One outstanding authenticated change in each
+//! direction. The receiver caches the last response for T4 retransmits.
+use super::{mobility, packet, transport, Path, PMDCS, UdpAssociation};
+use super::packet::{chunk,put16,put32,short,word};
+use std::net::{IpAddr,SocketAddr,UdpSocket};
+use std::io;
+
+const ADD: u16 = 0xc001;
+const DELETE: u16 = 0xc002;
+const PRIMARY: u16 = 0xc004;
+
+#[derive(Debug,PartialEq,Eq,Copy,Clone)]
+pub enum AddressChange { Add, Delete, SetPrimary }
+
+#[derive(Debug,PartialEq,Eq,Copy,Clone)]
+pub struct AddressResult {
+    pub change: AddressChange,
+    pub address: IpAddr,
+    pub path: u16,
+    /// Zero means success. Otherwise the peer's SCTP error cause.
+    pub cause: u16,
+}
+
+struct Pending {
+    result: AddressResult,
+    socket: Option<UdpSocket>,
+    serial: u32,
+    path: u16,
+    target: SocketAddr,
+    chunks: Vec<u8>,
+    deadline: u64,
+    retries: u32,
+}
+
+pub(super) struct Changes {
+    next: Option<u32>,
+    expected: Option<u32>,
+    cached: Option<(u32,Vec<u8>)>,
+    pending: Option<Pending>,
+    result: Option<AddressResult>,
+}
+
+impl Changes {
+    pub(super) fn new() -> Self {
+        Self { next: None, expected: None, cached: None, pending: None, result: None }
+    }
+}
+
+fn address(buf: &mut Vec<u8>, ip: IpAddr) {
+    match ip {
+        IpAddr::V4(v) => {
+            put16(buf,5); put16(buf,8);
+            buf.extend_from_slice(&v.octets());
+        }
+        IpAddr::V6(v) => {
+            put16(buf,6); put16(buf,20);
+            buf.extend_from_slice(&v.octets());
+        }
+    }
+}
+
+fn read_address(b: &[u8]) -> Option<(IpAddr,usize)> {
+    if b.len() < 8 { return None; }
+    match (short(b,0),short(b,2)) {
+        (5,8) => Some((IpAddr::from([b[4],b[5],b[6],b[7]]),8)),
+        (6,20) if b.len() >= 20 => {
+            let mut bytes = [0;16];
+            bytes.copy_from_slice(&b[4..20]);
+            Some((IpAddr::from(bytes),20))
+        }
+        _ => None,
+    }
+}
+
+fn usable(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => !v.is_unspecified() && !v.is_multicast() && !v.is_broadcast(),
+        IpAddr::V6(v) => !v.is_unspecified() && !v.is_multicast() && v.to_ipv4_mapped().is_none(),
+    }
+}
+
+fn request(serial: u32, origin: IpAddr, change: AddressChange, target: IpAddr) -> Vec<u8> {
+    let mut body = Vec::new();
+    put32(&mut body,serial);
+    address(&mut body,origin);
+    put16(&mut body,match change {
+        AddressChange::Add => ADD,
+        AddressChange::Delete => DELETE,
+        AddressChange::SetPrimary => PRIMARY,
+    });
+    put16(&mut body,if target.is_ipv4() {16} else {28});
+    put32(&mut body,serial); // one request, so its serial is a unique correlation ID
+    address(&mut body,target);
+    chunk(193,0,&body)
+}
+
+fn response(serial: u32, op: &[u8], cause: u16) -> Vec<u8> {
+    let mut body = Vec::new();
+    put32(&mut body,serial);
+    if cause != 0 {
+        put16(&mut body,0xc003);
+        put16(&mut body,12+op.len() as u16);
+        put32(&mut body,word(op,4));
+        put16(&mut body,cause);
+        put16(&mut body,4+op.len() as u16);
+        body.extend_from_slice(op);
+    }
+    chunk(128,0,&body)
+}
+
+// Success can be implicit or explicitly correlated (RFC 5061 §4.2).
+fn ack_cause(c: &[u8], serial: u32) -> Option<u16> {
+    if c.len() == 8 { return Some(0); }
+    if c.len() < 16 || short(c,10) as usize != c.len()-8 || word(c,12) != serial { return None; }
+    match short(c,8) {
+        0xc005 if c.len() == 16 => Some(0),
+        0xc003 if c.len() >= 20 && short(c,18) as usize == c.len()-16 && short(c,16) != 0 =>
+            Some(short(c,16)),
+        _ => None,
+    }
+}
+
+impl UdpAssociation {
+    pub fn address_pending(&self) -> bool { self.changes.pending.is_some() }
+    pub fn take_address_result(&mut self) -> Option<AddressResult> { self.changes.result.take() }
+
+    fn vacant(&self) -> Option<u16> {
+        if self.peers.len() < 16 { return Some(self.peers.len() as u16); }
+        if self.endpoint.busy() || !self.endpoint.outbox.is_empty() { return None; }
+        (0..16).find(|i| !self.endpoint.present(*i))
+    }
+
+    fn install(&mut self, index: u16, socket: usize, peer: SocketAddr, now: u64) {
+        let i = index as usize;
+        let e = &mut self.endpoint;
+        let mut path = Path::new();
+        path.cwnd = transport::initial_cwnd_for(PMDCS,peer.is_ipv4());
+        if i == self.peers.len() {
+            self.peers.push(peer);
+            self.routes.push(socket);
+            e.paths.push(path);
+        } else {
+            self.peers[i] = peer;
+            self.routes[i] = socket;
+            e.paths[i] = path;
+        }
+        e.retired &= !(1 << i);
+        // RFC 5061 §5.3 F14. New paths always begin UNCONFIRMED.
+        e.schedule(index,now);
+    }
+
+    fn retire(&mut self, path: u16) {
+        let e = &mut self.endpoint;
+        e.retired |= 1 << path;
+        for i in (0..e.outbox.len()).rev() {
+            if e.outbox[i].path == path { e.outbox.remove(i); }
+        }
+        e.select_default();
+        if e.primary == path { e.primary = e.path; }
+    }
+
+    /// Add a concrete bound local socket on the same UDP port. Its
+    /// source address stays unavailable until a matching ASCONF-ACK.
+    pub fn add_address(&mut self, socket: UdpSocket) -> io::Result<bool> {
+        let Some(index) = self.vacant() else { return Ok(false) };
+        let local = socket.local_addr()?;
+        let source = self.sockets[self.routes[self.endpoint.path() as usize]].local_addr()?;
+        if !usable(local.ip()) || local.is_ipv4() != source.is_ipv4() || local.port() != source.port() {
+            return Ok(false);
+        }
+        for s in &self.sockets {
+            if s.local_addr()?.ip() == local.ip() { return Ok(false); }
+        }
+        socket.set_nonblocking(true)?;
+        self.start_change(AddressChange::Add,index,local.ip(),Some(socket))
+    }
+
+    /// Ask the peer to use the local address at this path as its primary.
+    pub fn request_primary(&mut self, path: u16) -> io::Result<bool> {
+        if !self.endpoint.path_active(path) { return Ok(false); }
+        let ip = self.sockets[self.routes[path as usize]].local_addr()?.ip();
+        self.start_change(AddressChange::SetPrimary,path,ip,None)
+    }
+
+    /// Delete a local IP with a single path binding. Retain its receive
+    /// socket until acknowledgement. Never send the request from that IP.
+    pub fn delete_address(&mut self, path: u16) -> io::Result<bool> {
+        if !self.endpoint.present(path) { return Ok(false); }
+        let route = self.routes[path as usize];
+        for i in 0..self.routes.len() {
+            if i != path as usize && self.endpoint.present(i as u16) && self.routes[i] == route {
+                return Ok(false);
+            }
+        }
+        let ip = self.sockets[route].local_addr()?.ip();
+        self.start_change(AddressChange::Delete,path,ip,None)
+    }
+
+    fn start_change(&mut self, change: AddressChange, path: u16, ip: IpAddr,
+                    socket: Option<UdpSocket>) -> io::Result<bool> {
+        let e = &self.endpoint;
+        if !self.supports_asconf() || !e.established() || e.busy() || self.address_pending()
+            || self.changes.result.is_some() || !e.outbox.is_empty() || !usable(ip) { return Ok(false); }
+        let mut via = e.path();
+        if change == AddressChange::Delete && via == path {
+            let Some(other) = transport::active_path(path,self.peers.len() as u16,e.blocked() | (1 << path))
+                else { return Ok(false) };
+            via = other;
+        }
+        if !e.path_active(via) || (change == AddressChange::Delete && via == path) { return Ok(false); }
+        let origin = self.sockets[self.routes[via as usize]].local_addr()?.ip();
+        if !usable(origin) { return Ok(false); }
+        let serial = self.changes.next.unwrap_or(e.initial);
+        let plain = request(serial,origin,change,ip);
+        let Some(chunks) = e.auth.wrap(&plain) else { return Ok(false) };
+        let now = self.now();
+        let deadline = now.saturating_add(e.paths[via as usize].rto as u64);
+        let pending = Pending {
+            result: AddressResult { change,address:ip,path,cause:0 }, socket, serial,
+            path:via, target:self.peers[via as usize], chunks, deadline, retries:0,
+        };
+        if change == AddressChange::Delete { self.retire(path); }
+        self.endpoint.emit(via,self.endpoint.peer_tag,&pending.chunks);
+        self.changes.pending = Some(pending);
+        self.changes.next = Some(serial.wrapping_add(1));
+        Ok(true)
+    }
+
+    // RFC 5061 §5.1 B1–B5. Keep T4 separate from DATA and stream reset.
+    pub(super) fn retry_change(&mut self, now: u64) {
+        let Some(p) = &mut self.changes.pending else { return };
+        let e = &mut self.endpoint;
+        if now < p.deadline || !e.established() || e.outbox.len() >= 64 { return; }
+        p.retries += 1;
+        if p.retries > 10 { e.finish(true); return; }
+        e.miss(p.path,true,now);
+        if e.finished() { return; }
+        if let Some(next) = transport::active_path(p.path,e.paths.len() as u16,e.blocked()) {
+            p.path = next;
+            e.emit(p.path,e.peer_tag,&p.chunks);
+        }
+        p.deadline = now.saturating_add(e.paths[p.path as usize].rto as u64);
+    }
+
+    fn accept_result(&mut self, c: &[u8], now: u64) -> io::Result<()> {
+        let serial = word(c,4);
+        let Some(p) = &self.changes.pending else {
+            let next = self.changes.next.unwrap_or(self.endpoint.initial);
+            if serial == next || sctp::tsn_before(next,serial) {
+                // RFC 5061 §5.3 F0. An authenticated ACK for an unsent change.
+                let e = &mut self.endpoint;
+                e.finish(true);
+                e.emit(e.path,e.peer_tag,&chunk(6,0,&[0,0xa3,0,4]));
+            }
+            return Ok(());
+        };
+        if p.serial != serial { return Ok(()); }
+        let Some(cause) = ack_cause(c,serial) else { return Ok(()) };
+        let mut p = self.changes.pending.take().unwrap();
+        self.endpoint.reachable(p.path,now);
+        let path = p.result.path;
+        if p.result.change == AddressChange::Add && cause == 0 {
+            let socket = p.socket.take().unwrap();
+            let route = self.sockets.len();
+            self.sockets.push(socket);
+            self.install(path,route,p.target,now);
+        }
+        if p.result.change == AddressChange::Delete {
+            if cause == 0 {
+                let removed = self.routes[path as usize];
+                self.sockets.remove(removed);
+                for route in &mut self.routes {
+                    if *route > removed { *route -= 1; }
+                }
+                self.next_socket = 0;
+            } else {
+                self.endpoint.retired &= !(1 << path);
+            }
+        }
+        p.result.cause = cause;
+        self.changes.result = Some(p.result);
+        Ok(())
+    }
+
+    fn change_peer(&mut self, path: u16, kind: u16, target: IpAddr, now: u64) -> u16 {
+        let source = self.peers[path as usize];
+        if !usable(target) || target.is_ipv4() != source.is_ipv4() { return 0xa4; }
+        let mut found = None;
+        let mut count = 0;
+        for i in 0..self.peers.len() {
+            if !self.endpoint.present(i as u16) { continue; }
+            if self.peers[i].ip() == target {
+                if found.is_some() { return 0xa4; }
+                found = Some(i as u16);
+            } else { count += 1; }
+        }
+        match kind {
+            ADD => {
+                if found.is_some() { return 0; }
+                let Some(index) = self.vacant() else { return 0xa1 };
+                self.install(index,self.routes[path as usize],SocketAddr::new(target,source.port()),now);
+                0
+            }
+            DELETE => {
+                let Some(index) = found else { return 0 };
+                let cause = mobility::deletion(count,source.ip() == target);
+                if cause == 0 { self.retire(index); }
+                cause
+            }
+            PRIMARY => {
+                let Some(index) = found else { return 0xa4 };
+                if self.endpoint.set_primary(index) { 0 } else { 0xa4 }
+            }
+            _ => 8,
+        }
+    }
+
+    fn accept_request(&mut self, c: &[u8], path: u16, now: u64) {
+        let serial = word(c,4);
+        let expected = self.changes.expected.unwrap_or(self.endpoint.peer_initial);
+        let cached = self.changes.cached.as_ref().map_or(false,|item| item.0 == serial);
+        match mobility::request_action(true,expected,serial,cached) {
+            1 => {}
+            2 => {
+                let saved = &self.changes.cached.as_ref().unwrap().1;
+                self.endpoint.emit(path,self.endpoint.peer_tag,saved);
+                return;
+            }
+            _ => return,
+        }
+        let Some((origin,n)) = read_address(&c[8..]) else { return };
+        if !origin.is_unspecified() && !self.peers.iter().enumerate().any(|(i,a)|
+            self.endpoint.present(i as u16) && a.ip() == origin) { return; }
+        let op = &c[8+n..];
+        // This profile negotiates one operation per request. Refuse a
+        // bundle before applying any part of it.
+        if op.len() < 16 || short(op,2) as usize != op.len() { return; }
+        let Some((target,size)) = read_address(&op[8..]) else { return };
+        if size+8 != op.len() { return; }
+        // Never allocate the local sender's reserved slot to a crossing ADD.
+        let busy = self.address_pending() || self.endpoint.busy();
+        let cause = if busy { 0xa1 } else { self.change_peer(path,short(op,0),target,now) };
+        let answer = response(serial,op,cause);
+        let Some(chunks) = self.endpoint.auth.wrap(&answer) else { return };
+        self.changes.expected = Some(serial.wrapping_add(1));
+        self.endpoint.emit(path,self.endpoint.peer_tag,&chunks);
+        self.changes.cached = Some((serial,chunks));
+    }
+
+    pub(super) fn receive_change(&mut self, path: u16, n: usize, now: u64) -> io::Result<()> {
+        let e = &self.endpoint;
+        if !self.supports_asconf() || !e.established() || !e.path_confirmed(path) { return Ok(()); }
+        let bytes = &self.buffer[..n];
+        if packet::validate(bytes,e.local,e.peer) != Some(e.local_tag) { return Ok(()); }
+        let Some(verified) = e.auth.verify(bytes) else { return Ok(()) };
+        let c = verified.to_vec();
+        if c[0] == 193 { self.accept_request(&c,path,now); }
+        else { self.accept_result(&c,now)?; }
+        Ok(())
+    }
+}
