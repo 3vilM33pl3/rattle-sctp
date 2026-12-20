@@ -150,19 +150,51 @@ pub fn parse_chunk(bytes: &[u8]) -> Option<Chunk>
     Some(Chunk { kind: octet(bytes, 0), flags: octet(bytes, 1), declared, extent })
 }
 
+/// RFC 9260 §3.3.1. Ignore the SSN on unordered messages.
+#[total]
+fn ordered_sequence(flags: u8, sequence: u16) -> Option<u16>
+    ensures { result ≡ cond (ltb (flags % 8) 4) (Some sequence) None }
+{
+    if flags % 8 < 4 { Some(sequence) } else { None }
+}
+
+#[derive(Drop)]
+pub struct DataFlags {
+    pub immediate: bool,
+    pub unordered: bool,
+    pub beginning: bool,
+    pub ending: bool,
+}
+
+/// RFC 9260 §3.3.1, Table 4. Ignore the reserved high nibble on receipt.
+#[total]
+pub fn data_flags(flags: u8) -> DataFlags
+    ensures immediate { result.immediate ≡ leb 8 (flags % 16) }
+    ensures unordered { result.unordered ≡ leb 4 (flags % 8) }
+    ensures beginning { result.beginning ≡ leb 2 (flags % 4) }
+    ensures ending { result.ending ≡ eqb (flags % 2) 1 }
+{
+    DataFlags {
+        immediate: flags % 16 >= 8,
+        unordered: flags % 8 >= 4,
+        beginning: flags % 4 >= 2,
+        ending: flags % 2 == 1,
+    }
+}
+
 #[derive(Drop)]
 pub struct Data {
     pub flags: u8,
     pub tsn: u32,
     pub stream: u16,
-    pub sequence: u16,
+    pub sequence: Option<u16>,
     pub ppid: [u8; 4],
     pub payload_len: usize,
     pub extent: usize,
 }
 
 /// RFC 9260 §3.3.1. User data starts at offset 16. Keep the PPID opaque
-/// for the upper layer. Ignore sequence for unordered fragments (U = 1).
+/// for the upper layer. Unordered fragments have no sequence number.
 #[total]
 pub fn parse_data(bytes: &[u8]) -> Option<Data>
     ensures {
@@ -171,7 +203,8 @@ pub fn parse_data(bytes: &[u8]) -> Option<Data>
                 flags = specs.octet bytes.now 1;
                 tsn = specs.be32 bytes.now 4;
                 stream = specs.be16 bytes.now 8;
-                sequence = specs.be16 bytes.now 10;
+                sequence = cond (ltb (specs.octet bytes.now 1 % 8) 4)
+                    (Some (specs.be16 bytes.now 10)) None;
                 ppid = [ specs.octet bytes.now 12, specs.octet bytes.now 13,
                          specs.octet bytes.now 14, specs.octet bytes.now 15 ];
                 payload_len = specs.be16 bytes.now 2 - 16;
@@ -191,7 +224,7 @@ pub fn parse_data(bytes: &[u8]) -> Option<Data>
         flags: chunk.flags,
         tsn: be32(bytes, 4),
         stream: be16(bytes, 8),
-        sequence: be16(bytes, 10),
+        sequence: ordered_sequence(chunk.flags, be16(bytes, 10)),
         ppid: [octet(bytes, 12), octet(bytes, 13), octet(bytes, 14), octet(bytes, 15)],
         payload_len: chunk.declared as usize - 16,
         extent: chunk.extent,

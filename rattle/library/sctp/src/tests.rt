@@ -1,4 +1,7 @@
-use super::{checksum_valid, crc32c, packet_checksum, next_tsn, padded_length, parse_chunk, parse_data, parse_header, tsn_before, unknown_chunk_action};
+use super::{
+    checksum_valid, crc32c, data_flags, next_tsn, packet_checksum, padded_length, parse_chunk,
+    parse_data, parse_header, tsn_before, unknown_chunk_action,
+};
 
 #[test]
 fn serial_space_boundaries() {
@@ -72,10 +75,26 @@ fn data_fields_and_payload_length() {
     assert_eq!(data.flags, 3);
     assert_eq!(data.tsn, 0xfffffffe);
     assert_eq!(data.stream, 2);
-    assert_eq!(data.sequence, 7);
+    assert_eq!(data.sequence, Some(7));
     assert_eq!(data.ppid, [0, 0, 0, 51]);
     assert_eq!(data.payload_len, 1);
     assert_eq!(data.extent, 20);
+}
+
+#[test]
+fn unordered_data_ignores_the_wire_sequence() {
+    let mut packet = PACKET;
+    packet[13] = 0xfe;
+    let first = parse_data(&packet[12..]).unwrap();
+    assert!(first.sequence.is_none());
+    let flags = data_flags(first.flags);
+    assert!(flags.immediate && flags.unordered && flags.beginning && !flags.ending);
+    let middle = data_flags(0xf0);
+    assert!(!middle.immediate && !middle.unordered && !middle.beginning && !middle.ending);
+    let last = data_flags(1);
+    assert!(!last.beginning && last.ending);
+    let whole = data_flags(3);
+    assert!(whole.beginning && whole.ending);
 }
 
 #[test]
