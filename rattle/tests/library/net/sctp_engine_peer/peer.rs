@@ -3,11 +3,15 @@
 #![feature(sctp)]
 
 use std::io::{self, Read};
-use std::net::{SctpEventMask, SctpListener};
+use std::net::{SctpEventMask, SctpListener, SctpMultiAddr};
 use std::time::Duration;
 
 fn main() -> io::Result<()> {
-    let listener = SctpListener::bind("127.0.0.1:29051")?;
+    let addresses = SctpMultiAddr::new(vec![
+        ([127, 0, 0, 1], 29051).into(),
+        ([127, 0, 0, 2], 29051).into(),
+    ])?;
+    let listener = SctpListener::bind_multi(&addresses)?;
     listener.subscribe_events(SctpEventMask { data_io: true, ..Default::default() })?;
     println!("ready");
     let (mut server, _) = listener.accept()?;

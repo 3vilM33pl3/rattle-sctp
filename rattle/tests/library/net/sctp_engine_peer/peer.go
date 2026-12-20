@@ -23,6 +23,20 @@ func main() {
 	listener, err := net.ListenSCTPOneToOne("sctp4", address)
 	check(err)
 	defer listener.Close()
+	// BindAddrs is a method on SCTPConn only. Add the second address
+	// to the one-to-one listener before accept via Linux SCTP_BINDX.
+	const sctpSockoptBindxAdd = 100
+	var addr [16]byte // sockaddr_in
+	binary.NativeEndian.PutUint16(addr[:2], syscall.AF_INET)
+	binary.BigEndian.PutUint16(addr[2:4], uint16(address.Port))
+	copy(addr[4:8], net.IPv4(127, 0, 0, 2).To4())
+	raw, err := listener.SyscallConn()
+	check(err)
+	var bindErr error
+	check(raw.Control(func(fd uintptr) {
+		bindErr = syscall.SetsockoptString(int(fd), syscall.IPPROTO_SCTP, sctpSockoptBindxAdd, string(addr[:]))
+	}))
+	check(bindErr)
 	fmt.Println("ready")
 	conn, err := listener.AcceptSCTP()
 	check(err)

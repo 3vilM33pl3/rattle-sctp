@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Only the remote peer uses Linux SCTP. Deliberately lose the first
+//! Only the remote peer uses Linux SCTP. Drop a primary heartbeat,
+//! exchange DATA over the alternate, recover and lose the first
 //! fragment of the second message and check its eventual replay.
 #![dialect(Rust)]
 
@@ -10,10 +11,13 @@ use sctp_engine::Endpoint;
 
 fn main() -> io::Result<()> {
     let expected = std::env::args().nth(1).unwrap();
-    let host: SocketAddr = "127.0.0.1:9899".parse().unwrap();
-    let socket = UdpSocket::bind("127.0.0.1:0")?;
+    let hosts: [SocketAddr;2] = ["127.0.0.1:9899".parse().unwrap(), "127.0.0.2:9899".parse().unwrap()];
+    let socket = UdpSocket::bind("127.0.0.3:0")?;
     socket.set_read_timeout(Some(Duration::from_millis(20)))?;
-    let mut assoc = Endpoint::new(29050,29051,4,1)?;
+    let mut assoc = Endpoint::new(29050,29051,4,2)?;
+    assert!(assoc.set_path_limit(0,0));
+    let mut dropped = false;
+    let mut checking = false;
     let start = Instant::now();
     assert!(assoc.open(0));
     let mut sent = 0;
@@ -28,16 +32,29 @@ fn main() -> io::Result<()> {
         assert!(now < 12000, "SCTP timeout in state {}", assoc.state());
         assoc.tick(now);
         if assoc.established() && !assoc.busy() && sent < 2 {
-            if sent == 0 {
+            if !dropped {
+                assert!(assoc.heartbeat(0,now));
+                let ping = assoc.take_packet().unwrap();
+                assert!(ping.path == 0 && ping.bytes[12] == 4);
+                dropped = true;
+            } else if sent == 0 && !assoc.path_active(0) {
+                assert_eq!(assoc.path(),1);
                 assert!(assoc.send(now,1,0x01020304,false,None,b"rattle"));
-            } else {
+                sent = 1;
+            } else if sent == 1 && !checking {
+                assert!(assoc.heartbeat(0,now));
+                checking = true;
+            } else if checking && assoc.path_active(0) {
+                assert_eq!(assoc.path(),0);
+                sent = 2;
                 assert!(assoc.send(now,1,0x01020304,false,None,&payload));
                 assert!(assoc.unconfirmed_chunks() >= 4);
             }
-            sent += 1;
         }
         while let Some(d) = assoc.take_packet() {
+            if sent == 1 && d.bytes[12] == 0 { assert_eq!(d.path,1); }
             if sent == 2 && d.bytes[12] == 0 {
+                assert_eq!(d.path,0);
                 if let Some(original) = &lost {
                     if d.bytes[16..20] == original[16..20] {
                         assert!(d.bytes == *original);
@@ -48,12 +65,12 @@ fn main() -> io::Result<()> {
                     continue;
                 }
             }
-            assert_eq!(socket.send_to(&d.bytes,host)?,d.bytes.len());
+            assert_eq!(socket.send_to(&d.bytes,hosts[d.path as usize])?,d.bytes.len());
         }
         if assoc.finished() { break; }
         match socket.recv_from(&mut buffer) {
-            Ok((n,source)) => if source == host {
-                assoc.input(&buffer[..n],0,start.elapsed().as_millis() as u64);
+            Ok((n,source)) => if let Some(i) = hosts.iter().position(|host| *host == source) {
+                assoc.input(&buffer[..n],i as u16,start.elapsed().as_millis() as u64);
             },
             Err(e) => if e.kind() != ErrorKind::WouldBlock && e.kind() != ErrorKind::TimedOut
                 && e.kind() != ErrorKind::Interrupted { return Err(e); }

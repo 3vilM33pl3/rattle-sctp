@@ -22,6 +22,8 @@ for name in rust-sctp go-sctp; do
     # the next server. No change is made to the host's UDP listener.
     timeout 25 unshare --user --map-root-user --net bash -eu -s -- "$tmp" "$name" "$client" <<'PEER'
         ip link set lo up
+        ip addr add 127.0.0.2/32 dev lo
+        ip addr add 127.0.0.3/32 dev lo
         echo 9899 > /proc/sys/net/sctp/udp_port
         timeout 20 "$1/$2" > "$1/$2.out" &
         peer=$!
@@ -36,5 +38,5 @@ for name in rust-sctp go-sctp; do
         wait "$peer"
         trap - EXIT
 PEER
-    echo "$name passed stream 1, PPID 0x01020304, 16 KiB loss recovery, reply and EOF"
+    echo "$name passed heartbeat failover and recovery, stream 1, PPID 0x01020304, 16 KiB loss recovery, reply and EOF"
 done
