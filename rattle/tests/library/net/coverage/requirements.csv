@@ -50,25 +50,25 @@ id,line,keyword,status,scope,implementation,proof,test
 3758/3.5/25,631,MUST NOT,unmapped,,,,
 3758/3.5/26,634,MUST,unmapped,,,,
 3758/3.6/01,651,MUST,unmapped,,,,
-3758/3.6/02,656,MUST,unmapped,,,,
-3758/3.6/03,658,MUST,unmapped,,,,
+3758/3.6/02,656,MUST,partial,Advance to a valid single-stream skip,library/sctp_delivery/src/lib.rt#forward,library/sctp_delivery/src/lib.rt#forward:credited,library/sctp_delivery/src/tests.rt#forward_tsn_example_rfc3758_section_3_6
+3758/3.6/03,658,MUST,partial,Drain contiguous arrivals beyond a skip,library/sctp_delivery/src/lib.rt#forward,library/sctp_delivery/src/lib.rt#forward:maximal,library/sctp_delivery/src/tests.rt#forward_tsn_example_rfc3758_section_3_6
 3758/3.6/04,690,MUST,unmapped,,,,
-3758/3.6/05,695,MUST,unmapped,,,,
-3758/3.6/06,696,MUST NOT,unmapped,,,,
+3758/3.6/05,695,MUST,partial,Recognize stale advancement under half-range ordering,library/sctp_delivery/src/lib.rt#forward,library/sctp_delivery/src/lib.rt#forward:valid,library/sctp_delivery/src/tests.rt#forward_tsn_example_rfc3758_section_3_6
+3758/3.6/06,696,MUST NOT,partial,Leave receipt state untouched when rejecting a stale skip,library/sctp_delivery/src/lib.rt#forward,library/sctp_delivery/src/lib.rt#forward:stale,library/sctp_delivery/src/tests.rt#forward_tsn_example_rfc3758_section_3_6
 3758/3.6/07,696,SHOULD,unmapped,,,,
 3758/3.6/08,701,MUST,unmapped,,,,
 3758/3.6/09,711,MUST,unmapped,,,,
 3758/3.6/10,715,SHOULD,unmapped,,,,
 3758/3.6/11,735,MUST,unmapped,,,,
-3758/3.6/12,736,MUST,unmapped,,,,
+3758/3.6/12,736,MUST,partial,Discard incomplete skipped runs,library/sctp_delivery/src/lib.rt#forward,,library/sctp_delivery/src/tests.rt#forward_discards_incomplete_and_wraps
 3758/3.6/13,740,SHOULD,unmapped,,,,
 3758/4.1/01,811,MUST,unmapped,,,,
 3758/4.1/02,826,MUST,unmapped,,,,
-3758/4.1/03,830,MUST,unmapped,,,,
+3758/4.1/03,830,MUST,partial,Check deadline before accepting a timed single-fragment record,library/sctp_control/src/lib.rt#can_time,library/sctp_control/src/lib.rt#can_time:unnamed,library/sctp_engine/src/tests.rt#timed_skip_and_reset_after_loss
 3758/4.1/04,832,MUST NOT,unmapped,,,,
 3758/4.1/05,833,SHOULD,unmapped,,,,
-3758/4.1/06,837,MUST,unmapped,,,,
-3758/4.1/07,847,MUST,unmapped,,,,
+3758/4.1/06,837,MUST,partial,Check expiry before retrying a timed record,library/sctp_control/src/lib.rt#abandon,library/sctp_control/src/lib.rt#abandon:unnamed,library/sctp_engine/src/tests.rt#timed_skip_and_reset_after_loss
+3758/4.1/07,847,MUST,partial,Abandon only negotiated timed messages,library/sctp_control/src/lib.rt#abandon,library/sctp_control/specs/Lib.antt#reliable,library/sctp_engine/src/tests.rt#timed_skip_and_reset_after_loss
 3758/4.1/08,850,SHOULD,unmapped,,,,
 3758/4.1/09,856,MAY,unmapped,,,,
 3758/4.1/10,857,MAY,unmapped,,,,
@@ -157,14 +157,14 @@ id,line,keyword,status,scope,implementation,proof,test
 6525/5.2.1/06,1018,MUST,unmapped,,,,
 6525/5.2.2/01,1038,MUST,unmapped,,,,
 6525/5.2.2/02,1041,MUST,unmapped,,,,
-6525/5.2.2/03,1044,MUST,unmapped,,,,
+6525/5.2.2/03,1044,MUST,partial,Check cumulative coverage before allowing reset,library/sctp_control/src/lib.rt#reset_ready,library/sctp_control/specs/Lib.antt#reset_barrier,library/sctp_control/src/lib.rt#gates
 6525/5.2.2/04,1047,MUST,unmapped,,,,
 6525/5.2.2/05,1051,MUST,unmapped,,,,
 6525/5.2.2/06,1053,MUST,unmapped,,,,
 6525/5.2.2/07,1056,MUST,unmapped,,,,
-6525/5.2.2/08,1058,MUST,unmapped,,,,
+6525/5.2.2/08,1058,MUST,partial,Reset one idle target and preserve other SSNs,library/sctp_delivery/src/lib.rt#reset_stream,library/sctp_delivery/src/lib.rt#reset_stream:reset,library/sctp_delivery/src/tests.rt#reset_requires_no_held_data_on_target
 6525/5.2.2/09,1061,MUST,unmapped,,,,
-6525/5.2.2/10,1071,MUST,unmapped,,,,
+6525/5.2.2/10,1071,MUST,partial,Respond to a successful single-stream reset,library/sctp_engine/src/reconfig.rt#check_deferred,,library/sctp_engine/src/tests.rt#timed_skip_and_reset_after_loss
 6525/5.2.2/11,1074,MUST,unmapped,,,,
 6525/5.2.3/01,1083,MUST,unmapped,,,,
 6525/5.2.3/02,1086,MUST,unmapped,,,,
@@ -187,7 +187,7 @@ id,line,keyword,status,scope,implementation,proof,test
 6525/5.2.7/02,1205,MUST,unmapped,,,,
 6525/5.2.7/03,1212,MUST,unmapped,,,,
 6525/5.2.7/04,1213,MUST NOT,unmapped,,,,
-6525/5.2.7/05,1219,MUST,unmapped,,,,
+6525/5.2.7/05,1219,MUST,partial,Resume outgoing sequence at zero after success,library/sctp_engine/src/reconfig.rt#on_reset,,library/sctp_engine/src/tests.rt#timed_skip_and_reset_after_loss
 6525/5.2.7/06,1222,MUST,unmapped,,,,
 6525/5.2.7/07,1224,MUST,unmapped,,,,
 6525/5.2.7/08,1239,MUST,unmapped,,,,
@@ -196,10 +196,10 @@ id,line,keyword,status,scope,implementation,proof,test
 6951/3.2/02,186,MUST,unmapped,,,,
 6951/3.2/03,191,MUST,unmapped,,,,
 6951/5.1/01,241,MUST,unmapped,,,,
-6951/5.3/01,317,MUST,unmapped,,,,
-6951/5.3/02,319,MUST,unmapped,,,,
+6951/5.3/01,317,MUST,partial,Send with a bound local UDP socket,library/sctp_engine/src/udp.rt#flush,,tests/library/net/sctp_engine_udp.rt#main
+6951/5.3/02,319,MUST,partial,Use configured UDP destination per path,library/sctp_engine/src/udp.rt#flush,,tests/library/net/sctp_engine_udp.rt#main
 6951/5.3/03,324,MUST,unmapped,,,,
-6951/5.3/04,327,MUST,unmapped,,,,
+6951/5.3/04,327,MUST,partial,Apply SCTP CRC independent of outer address family,library/sctp_engine/src/packet.rt#packet,library/sctp/src/lib.rt#crc32c:unnamed,tests/library/net/sctp_engine_udp.rt#main
 6951/5.3/05,328,SHOULD,unmapped,,,,
 6951/5.4/01,349,MUST,unmapped,,,,
 6951/5.4/02,355,MUST,unmapped,,,,
@@ -219,16 +219,16 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/1.3/02,460,MUST NOT,unmapped,,,,
 9260/1.3/03,468,MUST,unmapped,,,,
 9260/1.3/04,470,MUST NOT,unmapped,,,,
-9260/1.6/01,743,MUST,unmapped,,,,
-9260/1.6/02,750,SHOULD,unmapped,,,,
-9260/1.6/03,753,SHOULD NOT,unmapped,,,,
-9260/1.6/04,758,MUST,unmapped,,,,
+9260/1.6/01,743,MUST,partial,Use serial distance for receive slots,library/sctp_delivery/src/lib.rt#distance,library/sctp_delivery/specs/Lib.antt#lift_distance,library/sctp_delivery/src/tests.rt#full_window_reversed_across_wrap
+9260/1.6/02,750,SHOULD,partial,Compare TSNs up to the half range,library/sctp/src/lib.rt#tsn_before,library/sctp/specs/Lib.antt#serial_asymmetric,library/sctp/src/tests.rt#serial_space_boundaries
+9260/1.6/03,753,SHOULD NOT,partial,Limit each new TSN to the 64-slot send interval,library/sctp_exchange/src/lib.rt#in_window,library/sctp_exchange/specs/Lib.antt#window_lift,library/sctp_exchange/src/tests.rt#serial_lift_and_cumulative_discharge
+9260/1.6/04,758,MUST,partial,Allocate the successor modulo 2^32 in the retained window,library/sctp_engine/src/retained.rt#next,library/sctp_engine/src/retained.rt#next:unnamed,library/sctp_engine/src/tests.rt#retained_data_survives_wrap_and_rejected_ack
 9260/1.6/05,761,SHOULD,unmapped,,,,
 9260/3/01,849,MUST NOT,unmapped,,,,
 9260/3/02,850,MAY,unmapped,,,,
 9260/3/03,858,MUST,unmapped,,,,
-9260/3.1/01,878,MUST NOT,unmapped,,,,
-9260/3.1/02,884,MUST NOT,unmapped,,,,
+9260/3.1/01,878,MUST NOT,partial,Reject a reserved source port on input,library/sctp/src/lib.rt#parse_header,library/sctp/src/lib.rt#parse_header:unnamed,library/sctp/src/tests.rt#invalid_headers
+9260/3.1/02,884,MUST NOT,partial,Reject a reserved destination port on input,library/sctp/src/lib.rt#parse_header,library/sctp/src/lib.rt#parse_header:unnamed,library/sctp/src/tests.rt#invalid_headers
 9260/3.1/03,889,MUST,unmapped,,,,
 9260/3.1/04,893,MUST,unmapped,,,,
 9260/3.1/05,897,MUST,unmapped,,,,
@@ -332,7 +332,7 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/3.3.3.1/02,1762,MUST,unmapped,,,,
 9260/3.3.3.1.1/01,1778,MUST,unmapped,,,,
 9260/3.3.3.1.2/01,1788,SHOULD,unmapped,,,,
-9260/3.3.4/01,1810,MUST,unmapped,,,,
+9260/3.3.4/01,1810,MUST,partial,Validate SACK length against fixed header and entry counts,library/sctp_control/src/lib.rt#valid_sack,library/sctp_control/src/lib.rt#valid_sack:bounds,library/sctp_control/src/lib.rt#gates
 9260/3.3.4/02,1826,SHOULD,unmapped,,,,
 9260/3.3.4/03,1926,MUST,unmapped,,,,
 9260/3.3.5/01,1955,SHOULD,unmapped,,,,
@@ -435,9 +435,9 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/5.1.4/04,2962,MUST,unmapped,,,,
 9260/5.1.5/01,2975,MAY,unmapped,,,,
 9260/5.1.5/02,2979,MUST,unmapped,,,,
-9260/5.1.5/03,2985,MUST,unmapped,,,,
+9260/5.1.5/03,2985,MUST,partial,"Reject a negative MAC verdict, assuming correct authentication",library/sctp_engine/src/handshake.rt#on_cookie,library/sctp_control/specs/Lib.antt#no_forged_cookie,library/sctp_engine/src/tests.rt#cookie_is_bound_and_fresh
 9260/5.1.5/04,2991,MUST,unmapped,,,,
-9260/5.1.5/05,2997,SHOULD,unmapped,,,,
+9260/5.1.5/05,2997,SHOULD,partial,Reject expired cookies under a monotonic clock,library/sctp_control/src/lib.rt#accept_cookie,library/sctp_control/specs/Lib.antt#fresh_cookie,library/sctp_engine/src/tests.rt#cookie_is_bound_and_fresh
 9260/5.1.5/06,2998,MUST,unmapped,,,,
 9260/5.1.5/07,3006,MAY,unmapped,,,,
 9260/5.1.5/08,3008,MUST,unmapped,,,,
@@ -527,16 +527,16 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/6/15,3558,MUST,unmapped,,,,
 9260/6.1/01,3569,MAY,unmapped,,,,
 9260/6.1/02,3572,MUST,unmapped,,,,
-9260/6.1/03,3575,MUST NOT,unmapped,,,,
-9260/6.1/04,3585,MUST,unmapped,,,,
+9260/6.1/03,3575,MUST NOT,partial,Limit payload to available receiver credit,library/sctp_window/src/lib.rt#credit,library/sctp_window/src/lib.rt#credit:fits,library/sctp_window/src/tests.rt#payload_accounts_for_padding_and_receiver_credit
+9260/6.1/04,3585,MUST,partial,Check congestion allowance before probing,library/sctp_transport/src/lib.rt#may_probe,library/sctp_transport/src/lib.rt#may_probe:unnamed,library/sctp_transport/src/tests.rt#flow_control_and_zero_window_probes
 9260/6.1/05,3586,SHOULD,unmapped,,,,
-9260/6.1/06,3588,MUST,unmapped,,,,
+9260/6.1/06,3588,MUST,partial,Probe after waiting for a zero-window update,library/sctp_transport/src/lib.rt#may_probe,library/sctp_transport/src/lib.rt#may_probe:unnamed,library/sctp_engine/src/tests.rt#zero_window_does_not_consume_an_unassigned_tsn
 9260/6.1/07,3593,SHOULD NOT,unmapped,,,,
 9260/6.1/08,3597,SHOULD,unmapped,,,,
 9260/6.1/09,3599,SHOULD,unmapped,,,,
 9260/6.1/10,3600,SHOULD,unmapped,,,,
 9260/6.1/11,3604,MUST,unmapped,,,,
-9260/6.1/12,3609,MUST NOT,unmapped,,,,
+9260/6.1/12,3609,MUST NOT,partial,Bound padded DATA plus current flight by congestion window,library/sctp_window/src/lib.rt#credit,library/sctp_window/src/lib.rt#credit:fits,library/sctp_window/src/tests.rt#payload_accounts_for_padding_and_receiver_credit
 9260/6.1/13,3612,SHOULD,unmapped,,,,
 9260/6.1/14,3614,MUST,unmapped,,,,
 9260/6.1/15,3618,MUST,unmapped,,,,
@@ -556,11 +556,11 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/6.1/29,3670,MUST NOT,unmapped,,,,
 9260/6.1/30,3673,MUST NOT,unmapped,,,,
 9260/6.1/31,3678,MAY,unmapped,,,,
-9260/6.2/01,3696,MUST,unmapped,,,,
+9260/6.2/01,3696,MUST,partial,Conditional cumulative acknowledgement for a stable two-endpoint model,library/sctp_engine/src/input.rt#reply_sack,library/sctp_exchange/specs/Lib.antt#reliable_record,library/sctp_engine/src/tests.rt#packet_loss_matrix
 9260/6.2/02,3699,MUST,unmapped,,,,
 9260/6.2/03,3703,SHOULD,unmapped,,,,
 9260/6.2/04,3705,MUST,unmapped,,,,
-9260/6.2/05,3707,MUST NOT,unmapped,,,,
+9260/6.2/05,3707,MUST NOT,partial,Reject over-capacity data without advancing receipt state,library/sctp_delivery/src/lib.rt#receive,library/sctp_delivery/src/lib.rt#receive:rejected,library/sctp_delivery/src/tests.rt#bounded_payload_and_window
 9260/6.2/06,3708,MUST,unmapped,,,,
 9260/6.2/07,3715,SHOULD,unmapped,,,,
 9260/6.2/08,3716,SHOULD,unmapped,,,,
@@ -575,12 +575,12 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/6.2/17,3742,MUST NOT,unmapped,,,,
 9260/6.2/18,3744,MUST,unmapped,,,,
 9260/6.2/19,3745,MAY,unmapped,,,,
-9260/6.2/20,3748,MUST,unmapped,,,,
-9260/6.2/21,3752,MUST,unmapped,,,,
+9260/6.2/20,3748,MUST,partial,A cumulative ACK covers only admitted fragments in the reliable model,library/sctp_delivery/src/lib.rt#credit,library/sctp_exchange/specs/Lib.antt#acknowledged_once,library/sctp_delivery/src/tests.rt#gaps_close_only_after_the_missing_data
+9260/6.2/21,3752,MUST,partial,Report every gap among the 64 tracked TSNs,library/sctp_delivery/src/lib.rt#gaps,library/sctp_delivery/specs/Lib.antt#sack_exact,library/sctp_delivery/src/tests.rt#full_window_reversed_across_wrap
 9260/6.2/22,3757,SHOULD,unmapped,,,,
 9260/6.2/23,3761,SHOULD NOT,unmapped,,,,
 9260/6.2/24,3762,SHOULD,unmapped,,,,
-9260/6.2/25,3766,MUST,unmapped,,,,
+9260/6.2/25,3766,MUST,partial,Detect duplicate TSNs for an immediate SACK,library/sctp_engine/src/input.rt#on_data,library/sctp_delivery/src/lib.rt#duplicate:unnamed,library/sctp_engine/src/tests.rt#data_gap_and_duplicate_sack
 9260/6.2/26,3768,MAY,unmapped,,,,
 9260/6.2/27,3771,SHOULD,unmapped,,,,
 9260/6.2/28,3774,MAY,unmapped,,,,
@@ -601,9 +601,9 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/6.3.1/01,3974,MUST,unmapped,,,,
 9260/6.3.1/02,3975,SHOULD,unmapped,,,,
 9260/6.3.1/03,3981,SHOULD,unmapped,,,,
-9260/6.3.1/04,3988,MUST NOT,unmapped,,,,
+9260/6.3.1/04,3988,MUST NOT,partial,Suppress ambiguous RTT samples on retransmission,library/sctp_transport/src/lib.rt#ack_timing,library/sctp_transport/src/lib.rt#ack_timing:karn,library/sctp_engine/src/tests.rt#reopened_window_does_not_make_retransmitted_probe_an_rtt_sample
 9260/6.3.1/05,3993,SHOULD,unmapped,,,,
-9260/6.3.1/06,4002,MAY,unmapped,,,,
+9260/6.3.1/06,4002,MAY,partial,Cap the calculated RTO at sixty seconds,library/sctp_transport/src/lib.rt#update_rtt,library/sctp_transport/src/lib.rt#update_rtt:bounds,library/sctp_transport/src/tests.rt#estimator_uses_previous_srtt_and_millisecond_floor
 9260/6.3.3/01,4077,MAY,unmapped,,,,
 9260/6.3.3/02,4091,SHOULD,unmapped,,,,
 9260/6.3.3/03,4106,SHOULD,unmapped,,,,
@@ -617,32 +617,32 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/6.4/08,4167,MAY,unmapped,,,,
 9260/6.4.1/01,4184,SHOULD,unmapped,,,,
 9260/6.4.1/02,4191,SHOULD,unmapped,,,,
-9260/6.5/01,4201,MUST,unmapped,,,,
+9260/6.5/01,4201,MUST,partial,Discard invalid stream payloads without consuming credit,library/sctp_delivery/src/lib.rt#receive,library/sctp_delivery/src/lib.rt#receive:charge,library/sctp_delivery/src/tests.rt#scoreboard_limits_and_invalid_stream
 9260/6.5/02,4203,SHOULD,unmapped,,,,
 9260/6.5/03,4206,MAY,unmapped,,,,
 9260/6.5/04,4209,MUST,unmapped,,,,
 9260/6.5/05,4211,MUST,unmapped,,,,
 9260/6.5/06,4214,MUST,unmapped,,,,
 9260/6.5/07,4215,MUST NOT,unmapped,,,,
-9260/6.6/01,4219,MUST,unmapped,,,,
-9260/6.6/02,4222,MUST,unmapped,,,,
+9260/6.6/01,4219,MUST,partial,Release ordered records according to expected SSN,library/sctp_delivery/src/lib.rt#release,library/sctp_delivery/specs/Lib.antt#append_order,library/sctp_delivery/src/tests.rt#independent_streams_and_unordered_bypass
+9260/6.6/02,4222,MUST,partial,Hold ordered DATA behind an SSN gap,library/sctp_delivery/src/lib.rt#ready,library/sctp_delivery/src/lib.rt#ready:unnamed,library/sctp_engine/src/tests.rt#data_gap_and_duplicate_sack
 9260/6.6/03,4240,MAY,unmapped,,,,
-9260/6.6/04,4246,MUST,unmapped,,,,
+9260/6.6/04,4246,MUST,partial,Ignore SSN on unordered DATA,library/sctp/src/lib.rt#ordered_sequence,library/sctp/src/lib.rt#ordered_sequence:unnamed,library/sctp/src/tests.rt#unordered_data_ignores_the_wire_sequence
 9260/6.7/01,4256,SHOULD,unmapped,,,,
 9260/6.7/02,4268,SHOULD,unmapped,,,,
-9260/6.7/03,4272,MUST,unmapped,,,,
+9260/6.7/03,4272,MUST,partial,Retire exactly the cumulative prefix within the retained window,library/sctp_engine/src/retained.rt#retire,library/sctp_engine/src/retained.rt#retire:accepted,library/sctp_engine/src/tests.rt#retained_data_survives_wrap_and_rejected_ack
 9260/6.7/04,4276,MUST,unmapped,,,,
-9260/6.7/05,4278,MUST,unmapped,,,,
+9260/6.7/05,4278,MUST,partial,Count new miss indications up to the fast retransmission threshold,library/sctp_window/src/lib.rt#missing,library/sctp_window/src/lib.rt#missing:count,library/sctp_window/src/tests.rt#only_the_third_new_miss_fires_once
 9260/6.7/06,4303,MUST,unmapped,,,,
 9260/6.7/07,4304,MUST,unmapped,,,,
-9260/6.8/01,4310,MUST,unmapped,,,,
+9260/6.8/01,4310,MUST,partial,Compute outbound CRC with zeroed field,library/sctp_engine/src/packet.rt#packet,library/sctp/specs/Lib.antt#masked_packet,library/sctp/src/tests.rt#raw_castagnoli_vectors
 9260/6.8/02,4315,MUST,unmapped,,,,
-9260/6.8/03,4327,MUST,unmapped,,,,
-9260/6.8/04,4337,MUST,unmapped,,,,
+9260/6.8/03,4327,MUST,partial,Compare the stored checksum with the masked whole-packet CRC,library/sctp/src/lib.rt#checksum_valid,library/sctp/src/lib.rt#checksum_valid:unnamed,library/sctp/src/tests.rt#packet_crc_masks_the_field_and_checks_little_endian_order
+9260/6.8/04,4337,MUST,partial,Drop malformed packets before processing chunks,library/sctp_engine/src/packet.rt#validate,library/sctp/src/lib.rt#checksum_valid:unnamed,library/sctp_engine/src/tests.rt#invalid_input_is_inert
 9260/6.8/05,4343,SHOULD,unmapped,,,,
 9260/6.9/01,4348,MAY,unmapped,,,,
-9260/6.9/02,4349,MUST,unmapped,,,,
-9260/6.9/03,4350,MUST,unmapped,,,,
+9260/6.9/02,4349,MUST,partial,Reassemble fragments up to the record limit,library/sctp_delivery/src/lib.rt#join,library/sctp_delivery/specs/Lib.antt#reconstruct,library/sctp_delivery/src/tests.rt#joining_runs_across_tsn_wrap
+9260/6.9/03,4350,MUST,partial,Fragment records within the configured payload cap and usable credit,library/sctp_control/src/lib.rt#fragment,library/sctp_control/src/lib.rt#fragment:extent,library/sctp_engine/src/tests.rt#fragmentation_wrap_and_draining_shutdown
 9260/6.9/04,4354,MUST,unmapped,,,,
 9260/6.9/05,4355,MUST NOT,unmapped,,,,
 9260/6.9/06,4358,MAY,unmapped,,,,
@@ -651,12 +651,12 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/6.9/09,4372,MUST,unmapped,,,,
 9260/6.9/10,4377,MUST,unmapped,,,,
 9260/6.9/11,4379,MUST,unmapped,,,,
-9260/6.9/12,4385,MUST,unmapped,,,,
+9260/6.9/12,4385,MUST,partial,Each next fragment extends the exact transmitted prefix,library/sctp_control/src/lib.rt#fragment,library/sctp_control/src/lib.rt#fragment:prefix,library/sctp_engine/src/tests.rt#fragmentation_wrap_and_draining_shutdown
 9260/6.9/13,4386,SHOULD,unmapped,,,,
-9260/6.9/14,4389,MUST,unmapped,,,,
+9260/6.9/14,4389,MUST,partial,Stage sequential DATA TSNs even across rollover,library/sctp_engine/src/retained.rt#stage,library/sctp_engine/src/retained.rt#stage:accepted,library/sctp_engine/src/tests.rt#retained_data_survives_wrap_and_rejected_ack
 9260/6.9/15,4394,MUST,unmapped,,,,
-9260/6.9/16,4396,MUST,unmapped,,,,
-9260/6.9/17,4401,MUST,unmapped,,,,
+9260/6.9/16,4396,MUST,partial,Encode fragment boundaries on classic DATA,library/sctp_control/src/lib.rt#flags,library/sctp_control/src/lib.rt#flags:encoding,library/sctp_engine/src/tests.rt#fragmentation_wrap_and_draining_shutdown
+9260/6.9/17,4401,MUST,partial,Decode B flag and handle fragmented runs,library/sctp/src/lib.rt#data_flags,library/sctp/src/lib.rt#data_flags:beginning,library/sctp_delivery/src/tests.rt#fragment_identity_must_match
 9260/6.9/18,4408,SHOULD,unmapped,,,,
 9260/6.10/01,4417,MUST,unmapped,,,,
 9260/6.10/02,4419,SHOULD,unmapped,,,,
@@ -673,13 +673,13 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/7.2/02,4528,MUST NOT,unmapped,,,,
 9260/7.2/03,4556,MUST,unmapped,,,,
 9260/7.2/04,4560,SHOULD,unmapped,,,,
-9260/7.2.1/01,4573,MUST,unmapped,,,,
-9260/7.2.1/02,4578,MUST,unmapped,,,,
+9260/7.2.1/01,4573,MUST,partial,Select the initial congestion window for each configured address family,library/sctp_transport/src/lib.rt#initial_cwnd_for,library/sctp_transport/src/lib.rt#initial_cwnd_for:unnamed,library/sctp_transport/src/tests.rt#destination_windows
+9260/7.2.1/02,4578,MUST,partial,Reset congestion window to one PMDCS on timeout,library/sctp_transport/src/lib.rt#timeout_window,library/sctp_transport/src/lib.rt#timeout_window:unnamed,library/sctp_transport/src/tests.rt#destination_windows
 9260/7.2.1/03,4582,SHOULD,unmapped,,,,
 9260/7.2.1/04,4587,SHOULD,unmapped,,,,
 9260/7.2.1/05,4590,MUST,unmapped,,,,
-9260/7.2.1/06,4594,MUST NOT,unmapped,,,,
-9260/7.2.1/07,4595,MUST,unmapped,,,,
+9260/7.2.1/06,4594,MUST NOT,partial,No growth on an underfilled slow-start window,library/sctp_transport/src/lib.rt#increase,library/sctp_transport/specs/Lib.antt#underfilled,library/sctp_transport/src/tests.rt#slow_start_requires_a_full_window_and_limits_growth
+9260/7.2.1/07,4595,MUST,partial,Bound growth by newly acknowledged bytes and PMDCS,library/sctp_transport/src/lib.rt#increase,library/sctp_transport/src/lib.rt#increase:window,library/sctp_transport/src/tests.rt#slow_start_requires_a_full_window_and_limits_growth
 9260/7.2.1/08,4604,SHOULD,unmapped,,,,
 9260/7.2.1/09,4605,MAY,unmapped,,,,
 9260/7.2.1/10,4609,SHOULD,unmapped,,,,
@@ -693,7 +693,7 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/7.2.3/01,4671,SHOULD,unmapped,,,,
 9260/7.2.3/02,4679,SHOULD,unmapped,,,,
 9260/7.2.4/01,4694,SHOULD,unmapped,,,,
-9260/7.2.4/02,4698,SHOULD,unmapped,,,,
+9260/7.2.4/02,4698,SHOULD,partial,Trigger fast retransmit only on a third fresh miss,library/sctp_window/src/lib.rt#missing,library/sctp_window/src/lib.rt#missing:fire,library/sctp_window/src/tests.rt#only_the_third_new_miss_fires_once
 9260/7.2.4/03,4702,SHOULD,unmapped,,,,
 9260/7.2.4/04,4727,SHOULD,unmapped,,,,
 9260/7.2.4/05,4727,SHOULD NOT,unmapped,,,,
@@ -758,8 +758,8 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/8.4/12,5036,MUST,unmapped,,,,
 9260/8.4/13,5037,MUST NOT,unmapped,,,,
 9260/8.5/01,5047,MUST,unmapped,,,,
-9260/8.5/02,5052,MUST,unmapped,,,,
-9260/8.5/03,5055,MUST,unmapped,,,,
+9260/8.5/02,5052,MUST,partial,Validate inbound tag with modeled reflection exceptions,library/sctp_association/src/lib.rt#valid_tag,library/sctp_association/specs/Lib.antt#invalid_tag,library/sctp_association/src/tests.rt#tag_exceptions_and_event_origin
+9260/8.5/03,5055,MUST,partial,Invalid tag cannot change association state,library/sctp_engine/src/input.rt#input,library/sctp_association/specs/Lib.antt#invalid_tag,library/sctp_engine/src/tests.rt#invalid_input_is_inert
 9260/8.5/04,5056,MUST NOT,unmapped,,,,
 9260/8.5.1/01,5062,MUST,unmapped,,,,
 9260/8.5.1/02,5065,SHOULD,unmapped,,,,
@@ -796,7 +796,7 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/9.2/08,5177,SHOULD,unmapped,,,,
 9260/9.2/09,5192,MUST,unmapped,,,,
 9260/9.2/10,5193,MUST,unmapped,,,,
-9260/9.2/11,5197,MUST,unmapped,,,,
+9260/9.2/11,5197,MUST,partial,Retain queued DATA during graceful drain,library/sctp_association/src/lib.rt#closing,library/sctp_association/specs/Lib.antt#drain_before_send,library/sctp_association/src/tests.rt#peer_close_and_crossing_shutdowns
 9260/9.2/12,5199,MUST NOT,unmapped,,,,
 9260/9.2/13,5202,MUST,unmapped,,,,
 9260/9.2/14,5209,MUST,unmapped,,,,
@@ -804,20 +804,20 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/9.2/16,5213,SHOULD,unmapped,,,,
 9260/9.2/17,5215,SHOULD,unmapped,,,,
 9260/9.2/18,5215,RECOMMENDED,unmapped,,,,
-9260/9.2/19,5219,MUST,unmapped,,,,
+9260/9.2/19,5219,MUST,partial,Require drained state before SHUTDOWN ACK,library/sctp_association/src/lib.rt#closing,library/sctp_association/specs/Lib.antt#drain_before_send,library/sctp_association/src/tests.rt#peer_close_and_crossing_shutdowns
 9260/9.2/20,5221,MUST,unmapped,,,,
 9260/9.2/21,5224,SHOULD,unmapped,,,,
 9260/9.2/22,5227,SHOULD,unmapped,,,,
 9260/9.2/23,5227,SHOULD,unmapped,,,,
-9260/9.2/24,5232,MUST,unmapped,,,,
+9260/9.2/24,5232,MUST,partial,Graceful closure requires a drained sender,library/sctp_association/src/lib.rt#closing,library/sctp_association/specs/Lib.antt#graceful_close,library/sctp_engine/src/tests.rt#fragmentation_wrap_and_draining_shutdown
 9260/9.2/25,5237,SHOULD,unmapped,,,,
 9260/9.2/26,5238,SHOULD,unmapped,,,,
-9260/9.2/27,5242,SHOULD,unmapped,,,,
-9260/9.2/28,5245,SHOULD,unmapped,,,,
+9260/9.2/27,5242,SHOULD,partial,A closing sender with retained chunks enters pending state,library/sctp_engine/src/retained.rt#close,library/sctp_engine/src/retained.rt#close:pending,library/sctp_engine/src/tests.rt#fragmentation_wrap_and_draining_shutdown
+9260/9.2/28,5245,SHOULD,partial,Reject new records outside ESTABLISHED,library/sctp_engine/src/policy.rt#admissible,library/sctp_engine/src/policy.rt#admissible:established,library/sctp_engine/src/tests.rt#fragmentation_wrap_and_draining_shutdown
 9260/9.2/29,5252,SHOULD,unmapped,,,,
 9260/9.2/30,5260,SHOULD,unmapped,,,,
 9260/9.2/31,5271,SHOULD,unmapped,,,,
-9260/9.2/32,5274,SHOULD,unmapped,,,,
+9260/9.2/32,5274,SHOULD,partial,Handle crossed shutdown requests,library/sctp_association/src/lib.rt#closing,library/sctp_association/specs/Lib.antt#crossed_shutdown,library/sctp_engine/src/tests.rt#simultaneous_shutdown
 9260/9.2/33,5279,MUST,unmapped,,,,
 9260/10/01,5285,MUST,unmapped,,,,
 9260/10/02,5288,MAY,unmapped,,,,
