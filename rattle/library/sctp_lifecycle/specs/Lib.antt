@@ -1,0 +1,294 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- RFC 9260 §§5, 6, 8.5 and 9.2. One active open and one active close.
+-- A control opportunity is a wire kind, its received tag and a bit:
+-- authentication/freshness for COOKIE ECHO, T for SHUTDOWN COMPLETE.
+-- Absent deliveries (including lost requests) take no step. INIT ACK
+-- represents a response to a zero-tag INIT, which is stateless at B.
+-- The peer can send COOKIE ACK only after it has accepted COOKIE ECHO.
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.sctp_association.specs use
+    step, accepts, dispatch, event_of, reflected, data_phase, sack_phase, repeat_complete, retry
+from Rattle.sctp_delivery.specs use fragments
+from Rattle.sctp_exchange.specs use
+    Event, State, run, initial, admissions, notifications, acknowledged_once, at_most_once,
+    completed, delivered, enqueue_once, enough_parts, success, fair, reliable_record,
+    limits, safe, empty
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use inl, ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub Pair : Type 0
+Pair = ℕ × ℕ
+
+abbrev pub Packet : Type 0
+Packet = ℕ × ℕ × Bool
+
+-- Dispatch and the second, event-specific guard are the contracts of
+-- sctp_association::dispatch and receive. In particular, receiving kind
+-- 10 with the right tag is not enough without the authentication bit.
+abbrev pub input : ℕ → ℕ → ℕ → Packet → ℕ
+input phase own peer msg =
+    let e = event_of msg.0 in
+    let t = reflected msg.0 msg.2 in
+    cond (dispatch phase msg.0 msg.2 msg.1 own peer && accepts e msg.1 own peer t msg.2)
+        (step phase e false) phase
+
+-- Keep genuine response causality separate from tag/authentication checks.
+-- 14 can also be reflected in response to another ACK after COMPLETE loss.
+abbrev pub route : Pair → Packet → ℕ
+route p msg =
+    cond (eqb msg.0 2 && eqb p.0 1 && eqb p.1 0) 1
+    (cond (eqb msg.0 10 && eqb p.0 2) 2
+    (cond (eqb msg.0 11 && eqb p.1 3 && eqb p.0 2) 1
+    (cond (eqb msg.0 7 && eqb p.0 5) 2
+    (cond (eqb msg.0 8 && eqb p.1 7 && eqb p.0 5) 1
+    (cond (eqb msg.0 14 && eqb p.0 0 && eqb p.1 7) 2 0)))))
+
+abbrev pub turn : Pair → Pair → Packet → Pair
+turn tags p msg = cond (eqb (route p msg) 1) (input p.0 tags.0 tags.1 msg, p.1)
+    (cond (eqb (route p msg) 2) (p.0, input p.1 tags.1 tags.0 msg) p)
+
+abbrev pub control : Pair → Pair → List Packet → Pair
+control tags p [] = p
+control tags p (msg ∷ rest) = control tags (turn tags p msg) rest
+
+abbrev pub start : Pair
+start = (step 0 1 false, 0)
+
+abbrev pub before : Pair → Type 0
+before p = (p ≡ start) ⊎ (p ≡ (2,0)) ⊎ (p ≡ (2,3)) ⊎ (p ≡ (3,3))
+
+pub open_step : (tags p : Pair) (msg : Packet) → before p → before (turn tags p msg)
+open_step tags p msg valid = grind_qf
+
+pub opening : (tags p : Pair) (xs : List Packet) → before p → before (control tags p xs)
+opening tags p [] valid = valid
+opening tags p (msg ∷ xs) valid = opening tags (turn tags p msg) xs (open_step tags p msg valid)
+
+-- Ordered evidence in the *received* packet list. The witnesses do not
+-- mention any control-state predicates. This excludes establishment by
+-- an early ACK, a failed cookie check, wrong tags or expiry alone.
+abbrev pub Witness : Pair → Pair → List Packet → Type 0
+Witness tags p [] = p ≡ (3,3)
+Witness tags p (m ∷ ms) =
+    Witness tags p ms
+    ⊎ ((p ≡ start) × (m.0 ≡ 2) × (m.1 ≡ tags.0) × (0 < m.1) × Witness tags (2,0) ms)
+    ⊎ ((p ≡ (2,0)) × (m ≡ (10,tags.1,true)) × (0 < m.1) × Witness tags (2,3) ms)
+    ⊎ ((p ≡ (2,3)) × (m.0 ≡ 11) × (m.1 ≡ tags.0) × (0 < m.1) × Witness tags (3,3) ms)
+
+pub authenticated : (tags p : Pair) (xs : List Packet) →
+    before p → control tags p xs ≡ (3,3) → Witness tags p xs
+authenticated tags p [] valid up = up
+authenticated tags p (m ∷ ms) valid up =
+    let later = authenticated tags (turn tags p m) ms (open_step tags p m valid) up in
+    grind only (valid,later)
+
+-- The DATA trace is projected to genuine, path-validated transmissions
+-- and receipts of this association. Its precondition is checked against
+-- the phase and dispatch predicates on both receiving endpoints.
+abbrev pub connected : Pair → Pair → Bool
+connected tags p =
+    eqb p.0 3 && eqb p.1 3 && data_phase p.1 && sack_phase p.0
+        && dispatch p.1 0 false tags.1 tags.1 tags.0
+        && dispatch p.0 3 false tags.0 tags.0 tags.1
+
+-- The application asks to shut down while the record is queued. Delay
+-- DRAINED until the last cumulative ACK (a gap does not discharge DATA).
+abbrev pub drain : ℕ → ℕ → ℕ → ℕ
+drain phase n retired =
+    let pending = step phase 6 (ltb 0 n) in
+    cond (ltb retired n) pending (step pending 7 false)
+
+abbrev pub Outcome : Type 0
+Outcome = Pair × State
+
+abbrev pub finish : Pair → ℕ → Pair → State → List Packet → Outcome
+finish tags n p s ending =
+    (control tags (drain p.0 n s.0,p.1) ending, s)
+
+abbrev pub session : Pair → ℕ → List Packet → List Event → List Packet → Outcome
+session tags n setup traffic ending =
+    let p = control tags start setup in
+    cond (connected tags p) (finish tags n p (run n initial traffic) ending) (p,initial)
+
+pub wait_for_ack : (tags : Pair) (xs : List Packet) →
+    control tags (4,3) xs ≡ (4,3)
+wait_for_ack tags [] = refl
+wait_for_ack tags (m ∷ ms) =
+    let idle : turn tags (4,3) m ≡ (4,3) = grind_qf in
+    rw idle (wait_for_ack tags ms)
+
+pub no_premature_close : (tags : Pair) (n : ℕ) (s : State) (xs : List Packet) →
+    s.0 < n → (finish tags n (3,3) s xs).0 ≡ (4,3)
+no_premature_close tags n s xs pending =
+    let phase : drain 3 n s.0 ≡ 4 = grind in
+    rw phase (wait_for_ack tags xs)
+
+abbrev pub projected : Pair → List Packet → List Event → List Event
+projected tags setup traffic = cond (connected tags (control tags start setup)) traffic []
+
+pub refines : (tags : Pair) (n : ℕ) (setup : List Packet) (traffic : List Event) (ending : List Packet) →
+    (session tags n setup traffic ending).1 ≡ run n initial (projected tags setup traffic)
+refines tags n setup traffic ending = grind
+
+pub closed : (tags : Pair) (n : ℕ) (setup : List Packet) (traffic : List Event) (ending : List Packet) →
+    let out = session tags n setup traffic ending in
+    out.0.0 ≡ 0 → (Witness tags start setup) × (out.1.0 ≡ n)
+closed tags n setup traffic ending done =
+    let p = control tags start setup in
+    let valid = opening tags start setup (inl refl) in
+    let s = run n initial traffic in
+    let stalled = no_premature_close tags n s ending in
+    let up : p ≡ (3,3) = grind only (valid,done) in
+    let bound = safe n initial traffic (empty n) in
+    (authenticated tags start setup (inl refl) up, grind only (up,done,valid,stalled,bound.0,(limits n s bound).0))
+
+abbrev pub closing : Pair → Type 0
+closing p = (p ≡ (5,3)) ⊎ (p ≡ (5,7)) ⊎ (p ≡ (0,7)) ⊎ (p ≡ (0,0))
+
+-- Final evidence distinguishes full closure from waiting for COMPLETE
+-- after A has already terminated. A reflected COMPLETE uses A's tag.
+abbrev pub Termination : Pair → Pair → List Packet → Type 0
+Termination tags p [] = p ≡ (0,0)
+Termination tags p (m ∷ ms) =
+    Termination tags p ms
+    ⊎ ((p ≡ (5,3)) × (m.0 ≡ 7) × (m.1 ≡ tags.1) × Termination tags (5,7) ms)
+    ⊎ ((p ≡ (5,7)) × (m.0 ≡ 8) × (m.1 ≡ tags.0) × Termination tags (0,7) ms)
+    ⊎ ((p ≡ (0,7)) × (m.0 ≡ 14) × (m.1 ≡ cond m.2 tags.0 tags.1) × Termination tags (0,0) ms)
+
+pub terminated : (tags p : Pair) (xs : List Packet) →
+    closing p → control tags p xs ≡ (0,0) → Termination tags p xs
+terminated tags p [] valid down = down
+terminated tags p (m ∷ ms) valid down =
+    let remains : closing (turn tags p m) = grind_qf in
+    let later = terminated tags (turn tags p m) ms remains down in
+    grind only (valid,later)
+
+pub closing_order : (tags : Pair) (n : ℕ) (setup : List Packet) (traffic : List Event) (ending : List Packet) →
+    session tags n setup traffic ending ≡ ((0,0), (session tags n setup traffic ending).1) →
+    Termination tags (5,3) ending
+closing_order tags n setup traffic ending down =
+    let valid = opening tags start setup (inl refl) in
+    let completed = closed tags n setup traffic ending (grind only (down)) in
+    terminated tags (5,3) ending (inl refl) (grind only (valid,completed.1,down))
+
+-- These are unconditional properties, including loss of the final ACK,
+-- permanently failed setup and duplicate or mis-tagged control responses.
+pub lifecycle_safety : (tags : Pair) (bytes cuts : List ℕ)
+    (setup : List Packet) (traffic : List Event) (ending : List Packet) →
+    let parts = fragments bytes cuts in
+    let n = length parts in
+    let es = projected tags setup traffic in
+    let out = session tags n setup traffic ending in
+    ((i : ℕ) → admissions n initial es i ≤ 1)
+    × ((i : ℕ) → i < out.1.0 → admissions n initial es i ≡ 1)
+    × (notifications n initial es ≤ 1)
+    × (delivered parts es ≡ cond (eqb out.1.1 n) [ bytes ] [])
+    × (out.0.0 ≡ 0 → (Witness tags start setup) × (out.1.0 ≡ n) × (delivered parts es ≡ [ bytes ]))
+    × (out.0 ≡ (0,0) → Termination tags (5,3) ending)
+lifecycle_safety tags bytes cuts setup traffic ending =
+    let parts = fragments bytes cuts in
+    let n = length parts in
+    let es = projected tags setup traffic in
+    let exact = refines tags n setup traffic ending in
+    (at_most_once n es,
+     λ i received. acknowledged_once n es i (grind only (exact,received)),
+     grind only (enqueue_once n es (enough_parts bytes cuts)),
+     grind only (completed bytes cuts es,exact),
+     λ down. let proof = closed tags n setup traffic ending down in
+        (proof.0,proof.1,success bytes cuts es (grind only (proof.1,exact))),
+     λ down. closing_order tags n setup traffic ending (grind only (down)))
+
+-- Prefixes, suffixes and intervening control noise may have any length.
+-- Service means the indicated valid responses arrive before retry
+-- exhaustion. Arbitrary other opportunities may advance us earlier.
+abbrev pub Noise : Type 0
+Noise = List Packet × List Packet × List Packet × List Packet
+
+abbrev pub establish : Pair → Noise → List Packet
+establish tags ns = ns.0 ++ (2,tags.0,false) ∷ (ns.1 ++ (10,tags.1,true) ∷
+    (ns.2 ++ (11,tags.0,false) ∷ ns.3))
+
+abbrev pub shutdown : Pair → Noise → Bool → List Packet
+shutdown tags ns lost = ns.0 ++ (7,tags.1,false) ∷ (ns.1 ++ (8,tags.0,false) ∷
+    (ns.2 ++ (14,cond lost tags.0 tags.1,lost) ∷ ns.3))
+
+pub control_append : (tags p : Pair) (xs ys : List Packet) →
+    control tags p (xs ++ ys) ≡ control tags (control tags p xs) ys
+control_append tags p [] ys = refl
+control_append tags p (x ∷ xs) ys = control_append tags (turn tags p x) xs ys
+
+preserve : (tags p : Pair) (xs : List Packet) (P : Pair → Type 0) →
+    ((q : Pair) (m : Packet) → P q → P (turn tags q m)) → P p → P (control tags p xs)
+preserve tags p [] P stable ok = ok
+preserve tags p (m ∷ ms) P stable ok =
+    preserve tags (turn tags p m) ms P stable (stable p m ok)
+
+pub active_passive : (tags : Pair) (ns : Noise) → 0 < tags.0 → 0 < tags.1 →
+    control tags start (establish tags ns) ≡ (3,3)
+active_passive tags ns a b =
+    let first = control tags start ns.0 in
+    let next = turn tags first (2,tags.0,false) in
+    let seen = opening tags start ns.0 (inl refl) in
+    let acked = preserve tags next ns.1 (λ p. (p ≡ (2,0)) ⊎ (p ≡ (2,3)) ⊎ (p ≡ (3,3)))
+        (λ p m ok. grind only (ok)) (grind only (seen,a)) in
+    let echo = turn tags (control tags next ns.1) (10,tags.1,true) in
+    let verified = preserve tags echo ns.2 (λ p. (p ≡ (2,3)) ⊎ (p ≡ (3,3)))
+        (λ p m ok. grind only (ok)) (grind only (acked,b)) in
+    let confirmed = turn tags (control tags echo ns.2) (11,tags.0,false) in
+    rw (control_append tags start ns.0,control_append tags next ns.1,control_append tags echo ns.2)
+        (preserve tags confirmed ns.3 (λ p. p ≡ (3,3)) (λ p m ok. grind only (ok))
+            (grind only (verified,a)))
+
+pub both_closed : (tags : Pair) (ns : Noise) (lost : Bool) → 0 < tags.0 → 0 < tags.1 →
+    control tags (5,3) (shutdown tags ns lost) ≡ (0,0)
+both_closed tags ns lost a b =
+    let first = control tags (5,3) ns.0 in
+    let next = turn tags first (7,tags.1,false) in
+    let valid = preserve tags (5,3) ns.0 closing (λ p m ok. grind only (ok)) (inl refl) in
+    let sent = preserve tags next ns.1 (λ p. (p ≡ (5,7)) ⊎ (p ≡ (0,7)) ⊎ (p ≡ (0,0)))
+        (λ p m ok. grind only (ok)) (grind only (valid,b)) in
+    let ack = turn tags (control tags next ns.1) (8,tags.0,false) in
+    let acked = preserve tags ack ns.2 (λ p. (p ≡ (0,7)) ⊎ (p ≡ (0,0)))
+        (λ p m ok. grind only (ok)) (grind only (sent,a)) in
+    let complete = turn tags (control tags ack ns.2) (14,cond lost tags.0 tags.1,lost) in
+    rw (control_append tags (5,3) ns.0,control_append tags next ns.1,control_append tags ack ns.2)
+        (preserve tags complete ns.3 (λ p. p ≡ (0,0)) (λ p m ok. grind only (ok))
+            (grind only (acked,a,b)))
+
+-- With a lost COMPLETE, the peer's timer produces another SHUTDOWN ACK.
+-- The terminal input guard permits a reflected response whose dispatch
+-- and state-machine acceptance close the live passive endpoint.
+pub retry_complete : (tags : Pair) → 0 < tags.0 →
+    (retry 7 ≡ 8) × (repeat_complete false (retry 7) tags.0 tags.0 ≡ true)
+    × (turn tags (0,7) (14,tags.0,true) ≡ (0,0))
+retry_complete tags a = (refl,grind,grind)
+
+-- Progress on a single incarnation with stable nonzero tags, sufficient
+-- credit and service before exhaustion. Each DATA round can start with an
+-- arbitrary burst (loss, gaps, duplicates, stale SACKs) and then services
+-- the current left edge, not a predetermined successful fragment.
+pub lifecycle_progress : (tags : Pair) (bytes cuts : List ℕ)
+    (setup ending : Noise) (rounds : List (List Event)) (lost : Bool) →
+    let parts = fragments bytes cuts in
+    let n = length parts in
+    let es = fair n initial rounds in
+    let xs = establish tags setup in
+    let out = session tags n xs es (shutdown tags ending lost) in
+    0 < tags.0 → 0 < tags.1 → n ≤ length rounds →
+    (out.0 ≡ (0,0)) × (out.1.0 ≡ n) × (out.1.1 ≡ n)
+    × (delivered parts (projected tags xs es) ≡ [ bytes ])
+lifecycle_progress tags bytes cuts setup ending rounds lost a b enough =
+    let n = length (fragments bytes cuts) in
+    let es = fair n initial rounds in
+    let established = active_passive tags setup a b in
+    let complete = reliable_record bytes cuts rounds enough in
+    let bound = safe n initial es (empty n) in
+    let received : (run n initial es).1 ≡ n =
+        omega (bound.0,complete.0,(limits n (run n initial es) bound).0) in
+    let ended = both_closed tags ending lost a b in
+    let sent : drain 3 n n ≡ 5 = grind in
+    grind only (established,complete,received,ended,sent,a,b)
