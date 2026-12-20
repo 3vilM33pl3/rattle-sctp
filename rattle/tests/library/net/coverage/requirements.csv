@@ -195,16 +195,16 @@ id,line,keyword,status,scope,implementation,proof,test
 6951/3.2/01,184,MUST NOT,unmapped,,,,
 6951/3.2/02,186,MUST,unmapped,,,,
 6951/3.2/03,191,MUST,unmapped,,,,
-6951/5.1/01,241,MUST,unmapped,,,,
-6951/5.3/01,317,MUST,partial,Send with a bound local UDP socket,library/sctp_engine/src/udp.rt#flush,,tests/library/net/sctp_engine_udp.rt#main
-6951/5.3/02,319,MUST,partial,Use configured UDP destination per path,library/sctp_engine/src/udp.rt#flush,,tests/library/net/sctp_engine_udp.rt#main
+6951/5.1/01,241,MUST,partial,Keep the configured peer UDP port for each path in the association,library/sctp_engine/src/udp.rt#configure,,tests/library/net/sctp_engine_udp.rt#main
+6951/5.3/01,317,MUST,partial,Use the selected path's bound UDP source address and port on DATA and retry,library/sctp_engine/src/udp.rt#flush,,tests/library/net/sctp_engine_udp.rt#main
+6951/5.3/02,319,MUST,partial,Direct the original and retransmitted DATA to the configured UDP peer for each path,library/sctp_engine/src/udp.rt#flush,,tests/library/net/sctp_engine_udp.rt#main
 6951/5.3/03,324,MUST,unmapped,,,,
 6951/5.3/04,327,MUST,partial,Apply SCTP CRC independent of outer address family,library/sctp_engine/src/packet.rt#packet,library/sctp/src/lib.rt#crc32c:unnamed,tests/library/net/sctp_engine_udp.rt#main
 6951/5.3/05,328,SHOULD,unmapped,,,,
 6951/5.4/01,349,MUST,unmapped,,,,
 6951/5.4/02,355,MUST,unmapped,,,,
 6951/5.5/01,364,MUST,unmapped,,,,
-6951/5.5/02,366,MUST NOT,unmapped,,,,
+6951/5.5/02,366,MUST NOT,partial,Retry after silent loss on an alternate UDP path without an ICMP notification,library/sctp_engine/src/sender.rt#tick,,tests/library/net/sctp_engine_udp.rt#main
 6951/5.5/03,371,SHOULD,unmapped,,,,
 6951/5.5/04,374,SHOULD,unmapped,,,,
 6951/5.5/05,379,SHOULD,unmapped,,,,
@@ -616,7 +616,7 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/6.4/07,4163,SHOULD,partial,Use the original path for the first fast retransmission,library/sctp_engine/src/sender.rt#acknowledge,,library/sctp_engine/src/tests.rt#three_distinct_reports_repair_one_hole_before_t3
 9260/6.4/08,4167,MAY,unmapped,,,,
 9260/6.4.1/01,4184,SHOULD,partial,Choose an available alternate if the primary is blocked,library/sctp_path/src/lib.rt#preferred,library/sctp_path/src/lib.rt#preferred:unavailable,library/sctp_path/src/tests.rt#recover_primary_or_stay_on_usable_alternate
-9260/6.4.1/02,4191,SHOULD,unmapped,,,,
+9260/6.4.1/02,4191,SHOULD,partial,Switch both addresses on timeout with two disjoint configured socket pairs,library/sctp_engine/src/sender.rt#failed_attempt,library/sctp_transport/src/lib.rt#active_path:selected,tests/library/net/sctp_engine_udp.rt#main
 9260/6.5/01,4201,MUST,partial,Discard invalid stream payloads without consuming credit,library/sctp_delivery/src/lib.rt#receive,library/sctp_delivery/src/lib.rt#receive:charge,library/sctp_delivery/src/tests.rt#scoreboard_limits_and_invalid_stream
 9260/6.5/02,4203,SHOULD,partial,Discard invalid-stream payloads and advance the TSN scoreboard,library/sctp_delivery/src/lib.rt#receive,library/sctp_delivery/src/lib.rt#receive:accepted,library/sctp_delivery/src/tests.rt#scoreboard_limits_and_invalid_stream
 9260/6.5/03,4206,MAY,unmapped,,,,
@@ -720,9 +720,9 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/8.1/08,4834,MAY,unmapped,,,,
 9260/8.2/01,4841,SHOULD,partial,Store a failure counter in each destination's health state,library/sctp_path/src/lib.rt#errors,library/sctp_path/src/lib.rt#errors:unnamed,library/sctp_path/src/tests.rt#threshold_freezes_until_ack
 9260/8.2/02,4850,SHOULD,partial,Mark a path down on the first miss beyond its limit,library/sctp_path/src/lib.rt#miss,library/sctp_path/src/lib.rt#miss:threshold,library/sctp_path/src/tests.rt#threshold_freezes_until_ack
-9260/8.2/03,4851,SHOULD,unmapped,,,,
+9260/8.2/03,4851,SHOULD,partial,Queue an Inactive event when a DATA timeout crosses the path threshold,library/sctp_engine/src/heartbeat.rt#miss,,tests/library/net/sctp_engine_udp.rt#main
 9260/8.2/04,4855,SHOULD,partial,Clear the credited destination's errors on acknowledgement,library/sctp_path/src/lib.rt#ack,library/sctp_path/src/lib.rt#ack:unnamed,library/sctp_path/src/tests.rt#threshold_freezes_until_ack
-9260/8.2/05,4857,SHOULD,unmapped,,,,
+9260/8.2/05,4857,SHOULD,partial,Report Available on recovery of an inactive primary after a verified heartbeat reply,library/sctp_engine/src/heartbeat.rt#on_heartbeat_ack,,tests/library/net/sctp_engine_udp.rt#main
 9260/8.2/06,4864,MAY,unmapped,,,,
 9260/8.2/07,4876,MAY,partial,Prefer the current alternate when the primary is blocked,library/sctp_path/src/lib.rt#preferred,library/sctp_path/src/lib.rt#preferred:stable,library/sctp_path/src/tests.rt#recover_primary_or_stay_on_usable_alternate
 9260/8.2/08,4879,SHOULD,partial,Return one usable path index for a nonempty eligible set,library/sctp_path/src/lib.rt#preferred,library/sctp_path/src/lib.rt#preferred:selected,library/sctp_path/src/tests.rt#recover_primary_or_stay_on_usable_alternate
@@ -730,7 +730,7 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/8.3/02,4887,MAY,unmapped,,,,
 9260/8.3/03,4890,MUST,unmapped,,,,
 9260/8.3/04,4916,SHOULD,partial,Count each reported heartbeat timeout while the path is up,library/sctp_path/src/lib.rt#miss,library/sctp_path/src/lib.rt#miss:exact,library/sctp_path/src/tests.rt#threshold_freezes_until_ack
-9260/8.3/05,4921,SHOULD,partial,Inactivate a path only after exceeding Path.Max.Retrans,library/sctp_path/src/lib.rt#miss,library/sctp_path/src/lib.rt#miss:threshold,library/sctp_path/src/tests.rt#threshold_freezes_until_ack
+9260/8.3/05,4921,SHOULD,partial,Become inactive exactly when the run of consecutive misses exceeds a fixed limit,library/sctp_path/src/lib.rt#replay,library/sctp_path/specs/Lib.antt#threshold,library/sctp_path/src/tests.rt#replay_tracks_only_consecutive_failures
 9260/8.3/06,4922,SHOULD,unmapped,,,,
 9260/8.3/07,4924,SHOULD,unmapped,,,,
 9260/8.3/08,4925,SHOULD,partial,Freeze the error count while inactive,library/sctp_path/src/lib.rt#miss,library/sctp_path/src/lib.rt#miss:frozen,library/sctp_path/src/tests.rt#threshold_freezes_until_ack
@@ -738,7 +738,7 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/8.3/10,4935,SHOULD,unmapped,,,,
 9260/8.3/11,4940,SHOULD,unmapped,,,,
 9260/8.3/12,4946,SHOULD,partial,Reset errors and reactivate on exact and timely confirmation,library/sctp_path/src/lib.rt#confirm,library/sctp_path/src/lib.rt#confirm:accepted,library/sctp_path/src/tests.rt#heartbeat_checks_every_byte_and_deadline
-9260/8.3/13,4949,SHOULD,unmapped,,,,
+9260/8.3/13,4949,SHOULD,partial,Report recovery of a previously inactive UDP path to the caller,library/sctp_engine/src/heartbeat.rt#take_path_event,,tests/library/net/sctp_engine_udp.rt#main
 9260/8.3/14,4952,SHOULD,unmapped,,,,
 9260/8.3/15,4955,SHOULD,unmapped,,,,
 9260/8.3/16,4960,RECOMMENDED,partial,Bound idle heartbeat jitter within half of the path RTO,library/sctp_path/src/lib.rt#delay,library/sctp_path/specs/Lib.antt#jitter_bounds,library/sctp_path/src/tests.rt#jitter_rounds_inward_even_at_word_limits
