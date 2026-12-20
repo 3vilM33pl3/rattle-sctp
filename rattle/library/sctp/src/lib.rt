@@ -197,3 +197,66 @@ pub fn parse_data(bytes: &[u8]) -> Option<Data>
         extent: chunk.extent,
     })
 }
+
+/// One reflected Castagnoli step, RFC 9260 Appendix A.
+#[total]
+fn crc_bit(state: u32) -> u32
+    ensures { result ≡ specs.crc_bit state }
+{
+    (state / 2) ^ ((state % 2) * 0x82f63b78)
+}
+
+#[total]
+fn crc_byte(state: u32, byte: u8) -> u32
+    ensures { result ≡ specs.crc_byte state byte }
+{
+    let start = state ^ byte as u32;
+    let half = crc_bit(crc_bit(crc_bit(crc_bit(start))));
+    crc_bit(crc_bit(crc_bit(crc_bit(half))))
+}
+
+#[total]
+fn update_crc(seed: u32, bytes: &[u8]) -> u32
+    ensures { result ≡ specs.update seed bytes.now }
+{
+    let mut state = seed;
+    for &byte in bytes {
+        state = crc_byte(state, byte);
+    }
+    state
+}
+
+/// CRC32C of a raw byte sequence. No field is masked.
+#[total]
+pub fn crc32c(bytes: &[u8]) -> u32
+    ensures { result ≡ specs.crc32c bytes.now }
+{
+    !update_crc(0xffffffff, bytes)
+}
+
+/// RFC 9260 §6.8. Compute the checksum without changing the input.
+/// A complete common header is required. Store the result low byte first.
+#[total]
+pub fn packet_checksum(bytes: &[u8]) -> Option<u32>
+    ensures {
+        result ≡ cond (leb 12 (length bytes.now)) (Some (specs.packet_crc bytes.now)) None
+    }
+{
+    if bytes.len() < 12 {
+        return None;
+    }
+    let head = update_crc(0xffffffff, &bytes[..8]);
+    let cleared = update_crc(head, &[0, 0, 0, 0]);
+    Some(!update_crc(cleared, &bytes[12..]))
+}
+
+/// Validate only the checksum, including all padding and bundled chunks.
+#[total]
+pub fn checksum_valid(bytes: &[u8]) -> bool
+    ensures {
+        result ≡ (leb 12 (length bytes.now) && eqb (specs.stored_crc bytes.now) (specs.packet_crc bytes.now))
+    }
+{
+    let Some(expected) = packet_checksum(bytes) else { return false };
+    stored_crc(bytes) == expected
+}

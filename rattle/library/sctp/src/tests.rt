@@ -1,4 +1,4 @@
-use super::{next_tsn, padded_length, parse_chunk, parse_data, parse_header, tsn_before, unknown_chunk_action};
+use super::{checksum_valid, crc32c, packet_checksum, next_tsn, padded_length, parse_chunk, parse_data, parse_header, tsn_before, unknown_chunk_action};
 
 #[test]
 fn serial_space_boundaries() {
@@ -87,4 +87,36 @@ fn data_rejects_wrong_type_empty_payload_and_missing_padding() {
     packet[15] = 16;
     assert!(parse_data(&packet[12..]).is_none());
     assert!(parse_data(&PACKET[12..31]).is_none());
+}
+
+#[test]
+fn raw_castagnoli_vectors() {
+    assert_eq!(crc32c(&[]), 0);
+    assert_eq!(crc32c(b"123456789"), 0xe3069283);
+    assert_eq!(crc32c(&[0; 32]), 0x8a9136aa);
+}
+
+#[test]
+fn packet_crc_masks_the_field_and_checks_little_endian_order() {
+    assert_eq!(packet_checksum(&PACKET), Some(0x577893cb));
+    assert!(checksum_valid(&PACKET));
+    let mut other = PACKET;
+    other[8] = 0x57;
+    other[9] = 0x78;
+    other[10] = 0x93;
+    other[11] = 0xcb;
+    assert_eq!(packet_checksum(&other), Some(0x577893cb));
+    assert!(!checksum_valid(&other));
+}
+
+#[test]
+fn packet_crc_includes_padding_and_rejects_truncation() {
+    assert!(packet_checksum(&PACKET[..11]).is_none());
+    assert!(!checksum_valid(&[]));
+    let mut packet = PACKET;
+    packet[28] ^= 1;
+    assert!(!checksum_valid(&packet));
+    packet[28] ^= 1;
+    packet[31] ^= 1;
+    assert!(!checksum_valid(&packet));
 }

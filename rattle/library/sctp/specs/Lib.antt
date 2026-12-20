@@ -1,7 +1,8 @@
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from native.Bool use eqb, leb, ltb
-from native.List use get_or, length
-from std.List use List
+from native.List use drop, get_or, length, take
+from std.List use List, [], foldl, ◌∷◌
+from std.Path use refl, ◌≡◌
 from std.Bool use Bool, ◌&&◌
 
 -- RFC 9260 §1.6, following RFC 1982 §3.2. A distance of exactly half
@@ -43,3 +44,32 @@ has_chunk xs = leb 4 (length xs) && fits (be16 xs 2) (length xs)
 
 abbrev pub has_data : List ℕ → Bool
 has_data xs = has_chunk xs && eqb (octet xs 0) 0 && ltb 16 (be16 xs 2)
+
+-- RFC 9260 Appendix A. The low bit leaves first. The reflected form of
+-- the Castagnoli polynomial is 0x82f63b78 (2197175160). Keep the round
+-- opaque so a symbolic word does not double in size at each step.
+unfoldable pub crc_bit : ℕ → ℕ
+crc_bit state = bit_xor (state / 2) (state % 2 * 2197175160)
+
+pub crc_bit_value : (state : ℕ) → bit_xor (state / 2) (state % 2 * 2197175160) ≡ crc_bit state
+unfolding crc_bit
+crc_bit_value state = refl
+
+abbrev pub crc_byte : ℕ → ℕ → ℕ
+crc_byte state byte =
+    let start = bit_xor state byte in
+    let half = crc_bit (crc_bit (crc_bit (crc_bit start))) in
+    crc_bit (crc_bit (crc_bit (crc_bit half)))
+
+abbrev pub update : ℕ → List ℕ → ℕ
+update = foldl crc_byte
+
+abbrev pub crc32c : List ℕ → ℕ
+crc32c bytes = 4294967295 - update 4294967295 bytes
+
+-- RFC 9260 §6.8. The omitted four octets contribute four zeros.
+abbrev pub packet_crc : List ℕ → ℕ
+packet_crc xs =
+    let head = update 4294967295 (take 8 xs) in
+    let cleared = update head [ 0, 0, 0, 0 ] in
+    4294967295 - update cleared (drop 12 xs)

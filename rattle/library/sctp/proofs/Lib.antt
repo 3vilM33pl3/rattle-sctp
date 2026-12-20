@@ -1,1 +1,4 @@
-pub from Rattle.core.specs.Lemmas.Auto use with_elements as default_tactic
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.sctp.specs use crc_bit_value
+
+pub ruleset default_tactic = (with_elements, crc_bit_value)

@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.sctp.crate.given use update_crc-given
+from Rattle.sctp.specs use update
+from std.Path use ◌≡◌
+
+-- Finishing the unconsumed suffix from the current register must
+-- produce the same register as consuming the full input from seed.
+abbrev pub update_crc {𝓁} : update_crc-given {𝓁, _}
+update_crc = record {
+    loop-byte = λ now. update now.state now.byte-iterator ≡ update now.seed now.bytes.now;
+}
