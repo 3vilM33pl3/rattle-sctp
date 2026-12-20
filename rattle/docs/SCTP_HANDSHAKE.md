@@ -1,0 +1,130 @@
+# How a proof works, from the SCTP handshake to the code
+
+**Could an early COOKIE ACK convince the opener that it is connected?** Imagine opening a connection, sending the first packet and immediately receiving the last reply. Even if the reply carries the right identifying number, the opener must still wait for the missing step. We can follow that one decision all the way from [RFC 9260 §5.1, step E](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-2.5.1) to an executable function and a proof that covers arbitrary finite histories.
+
+An RFC is a written standard. A person still has to decide which sentence to model, translate it into a precise rule and review whether the rule captures the intent. Rattle checks that a function keeps its written promises, called **contracts**. AnTT, the proof assistant, also lets us prove consequences of the rules, such as which events must have happened earlier. A test can then send real packet bytes through the surrounding code. Each step answers a different question.
+
+## Follow four packets between two endpoints
+
+SCTP calls a connection an **association**. Each endpoint keeps its own state. A **chunk** is a typed message inside an SCTP packet. In this example each packet carries one chunk. A starts the association and Z answers, as in the [RFC's example](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-1).
+
+```text
+A (opener)                                          Z (responder)
+CLOSED                                              CLOSED
+COOKIE-WAIT      ----------- INIT ---------------->
+                 <---------- INIT ACK + cookie ---- CLOSED
+COOKIE-ECHOED    ----------- COOKIE ECHO --------->
+                 <---------- COOKIE ACK ----------- ESTABLISHED
+ESTABLISHED
+```
+
+Read the diagram downwards. The cookie is a small package of setup information made by Z. A returns it unchanged. This lets Z wait to allocate association state until the cookie comes back and passes Z's checks. There is a brief interval when Z considers the connection established and A is still waiting. Losing the last packet can prolong that interval.
+
+| RFC 9260 §5.1 | What the endpoint does | Where to look in the engine |
+|---|---|---|
+| [A. Start](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-2.1.1) | A's application asks to connect. A enters COOKIE-WAIT and sends INIT. | [`open`](../library/sctp_engine/src/handshake.rt#L25-L35) submits the local OPEN event. [`track`](../library/sctp_engine/src/lib.rt#L160-L174) saves the chunk for retry. |
+| [B. Return a cookie](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-2.2.2) and [retain no new association state](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-2.2.3) | Z replies with INIT ACK and stays CLOSED. | [`on_init`](../library/sctp_engine/src/handshake.rt#L48-L74) builds the cookie from the offer and endpoint settings, adds an authentication code and queues the reply. |
+| [C. Echo the cookie](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-2.3.1) | A accepts INIT ACK in COOKIE-WAIT, enters COOKIE-ECHOED and sends COOKIE ECHO. | [`on_init_ack`](../library/sctp_engine/src/handshake.rt#L76-L86) submits INIT_ACK and tracks the returned cookie. |
+| [D. Accept the echo](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-2.4.1) | Z validates the cookie, enters ESTABLISHED and returns COOKIE ACK. | [`on_cookie`](../library/sctp_engine/src/handshake.rt#L88-L116) checks the fields and submits VALID_COOKIE_ECHO. |
+| [E. Finish](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-2.5.1) | A receives COOKIE ACK in COOKIE-ECHOED and enters ESTABLISHED. | [`input`](../library/sctp_engine/src/input.rt#L59-L68) passes the event to the state machine and clears the pending retry. |
+
+## Zoom in on that last reply
+
+Start with the [test pair](../library/sctp_engine/src/tests.rt#L7-L11). A chose 11 as its **verification tag** and Z chose 22. These numbers help associate packets with the right connection. The [initial packet header has tag zero](https://www.rfc-editor.org/rfc/rfc9260.html#section-8.5.1-1.2.1.1). A advertises 11 inside INIT. Z's COOKIE ACK should therefore carry [A's tag, 11](https://www.rfc-editor.org/rfc/rfc9260.html#section-8.5-3). A correct tag alone says nothing about the order of earlier replies.
+
+1. [`Endpoint::input`](../library/sctp_engine/src/input.rt#L41-L68) asks [`validate`](../library/sctp_engine/src/packet.rt#L57-L90) to check the ports, checksum and chunk layout. It uses [`dispatch`](../library/sctp_association/src/lib.rt#L253-L264) to check the tag and handles chunk type 11 only in COOKIE-ECHOED. An early COOKIE ACK stops here.
+2. [`Machine::network`](../library/sctp_association/src/lib.rt#L215-L229) also protects the state if a caller submits that event early. It calls [`receive`](../library/sctp_association/src/lib.rt#L129-L146), which checks that the event can come from the network, checks the tag and requires a positive authentication result for a cookie echo. Rejection leaves the state unchanged.
+3. For an accepted event, [`transition`](../library/sctp_association/src/lib.rt#L92-L104) selects [`opening`](../library/sctp_association/src/lib.rt#L40-L57) while the association is starting. The branch for COOKIE ACK reads
+
+   ```rattle
+   if state == COOKIE_ECHOED && event == COOKIE_ACK {
+       return ESTABLISHED;
+   }
+   ```
+
+   In COOKIE-WAIT the first comparison fails. The function falls through and returns its original state. In COOKIE-ECHOED both comparisons succeed.
+
+The wire chunk type, tag and [internal codes](../library/sctp_association/src/lib.rt#L11-L34) have separate meanings. In this example 11 happens to be both the wire type of COOKIE ACK and A's tag. The event the proof sees is **5**. COOKIE-WAIT, COOKIE-ECHOED and ESTABLISHED are states **1, 2 and 3** respectively.
+
+## What obliges the code to follow the rule?
+
+Look at [the contract above `transition`](../library/sctp_association/src/lib.rt#L93-L94).
+
+```text
+ensures { result ≡ specs.step state event outstanding }
+```
+
+Read this as “For every input, the returned state equals the answer given by the mathematical rule `step`.” The last input says whether data is still outstanding. It matters for shutdown and has no effect on the opening decision. Follow [`step`](../library/sctp_association/specs/Lib.antt#L36-L39) to [the mathematical `opening` rule](../library/sctp_association/specs/Lib.antt#L14-L19). Its last line tests whether the old state equals 2 and the event equals 5. It chooses 3 if both hold and keeps the old state otherwise.
+
+Rattle turns the compiled intermediate form of each function into things that must be proved. For example, in the branch above the checker can use both successful comparisons to establish that returning 3 agrees with the rule. It must also justify every other return path. The [`opening` contract](../library/sctp_association/src/lib.rt#L41-L42) gives `transition` a fact it can reuse without repeating that reasoning. The [proof configuration](../library/sctp_association/proofs/Lib.antt#L5-L6) uses automation to discharge such obligations. The [toolchain's trust assumptions](THREAT_MODEL.md) include the translation from source into that intermediate form.
+
+**Try a change on paper.** Suppose the code accepted COOKIE ACK in state 1. On input `(1, 5, false)` it would return 3 where the mathematical rule returns 1. This single counterexample makes the contract impossible to prove. Suppose someone also changed the rule to match. We need a second check independent of the table. That is where the history proof helps.
+
+## Proving that earlier events really occurred
+
+A **trace** is a list of events for one endpoint. Here are the first six events in the executable [`chronological_history` test](../library/sctp_association/src/tests.rt#L84-L97), read from left to right. Every outstanding-data flag is false.
+
+| Event | OPEN | TIMEOUT | COOKIE ACK | INIT ACK | TIMEOUT | COOKIE ACK |
+|---|---|---|---|---|---|---|
+| Internal code | 1 | 12 | 5 | 3 | 12 | 5 |
+| State afterwards | WAIT | WAIT | WAIT | ECHOED | ECHOED | ESTABLISHED |
+
+At the third event the reply is too early. By the sixth we can point to positions **1, 4 and 6** as evidence, or a *witness*, of the right order. The responder has different evidence. For Z a single validated COOKIE ECHO is enough. The [`Handshake` definition](../library/sctp_association/specs/Lib.antt#L112-L123) searches for either event 4 or the ordered subsequence 1, 3, 5. It permits unrelated events between those positions.
+
+The theorem [`handshake_invariant`](../library/sctp_association/specs/Lib.antt#L129-L157) covers **every finite trace starting at CLOSED**. An invariant is a statement that stays true after each step. Here it bundles four promises. The state stays in the range 0–7. WAIT requires an earlier OPEN. ECHOED requires OPEN followed by INIT ACK. ESTABLISHED and the four shutdown states require a handshake witness.
+
+How can a finite proof cover histories of any length? It uses **induction**.
+
+1. **Start with no events.** The state is CLOSED, code 0. It is in range. The other promises only ask for evidence in later states, so none is owed yet.
+2. **Assume the promises hold up to now.** Add one arbitrary event. [`wait_entry` and `echo_entry`](../library/sctp_association/specs/Lib.antt#L87-L93) show that a waiting state either persisted or was entered by the required event. For example, a new ECHOED came from WAIT on INIT ACK. Take the OPEN witness already available for WAIT and append this INIT ACK.
+3. **Check the established or closing case.** [`established_entry`](../library/sctp_association/specs/Lib.antt#L95-L97) leaves exactly three possibilities. We were already in that group and can reuse the old witness. We received event 4 and can point to it directly. Or we were in ECHOED and received event 5, so we can append it to the earlier OPEN and INIT ACK. [These are the three branches of the proof](../library/sctp_association/specs/Lib.antt#L152-L156).
+4. **Repeat for any length.** The argument used no limit on the number of past events. It therefore works for one event, six, or a million.
+
+The hypothetical change above would break step 3. The history `[OPEN, COOKIE_ACK]` would reach 3 without either witness. This also explains why it is useful to state the property in terms of occurrences and order, independently of the transition rule.
+
+### Why the proof sometimes looks backwards
+
+The proof stores the newest event first so it can peel off the last step and reuse the proof for the past. Thus [`active_establishment`](../library/sctp_association/specs/Lib.antt#L159-L162) writes the successful history as 5, 3, 1. [`replay`](../library/sctp_association/specs/Lib.antt#L102-L107) processes the older tail first. The executable [`execute`](../library/sctp_association/src/lib.rt#L161-L175) instead loops through a chronological list, just like the table.
+
+The [loop invariant](../library/sctp_association/proofs/Invariants.antt#L9-L12) says that finishing the remaining events from the current state gives the same answer as running the full list from CLOSED. At the start the two calculations are identical. Each iteration moves one transition from the remaining calculation into the current state. At the end the remaining list is empty, so the current state is the answer. [`forward_agrees`](../library/sctp_association/specs/Lib.antt#L217-L220) proves that this calculation and replay agree. [`forward_confirmed`](../library/sctp_association/specs/Lib.antt#L225-L226) then supplies the handshake promise to `execute`.
+
+The live endpoint uses `Machine` one event at a time. `execute` is a separate way to audit a supplied list. Both use `transition`. The trace contains event codes and busy flags only. Anyone can put 4 in a list, so the history theorem alone cannot establish that a packet was genuine, that the witness belongs to the latest attempt, or that another machine actually saw a message.
+
+## Who checks the cookie?
+
+Follow [RFC 9260 §5.1.5](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1.5) down the responder's path.
+
+* [Steps 1–2](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1.5-2.1.1) require checking a message authentication code (MAC), a value computed with Z's secret key. [`on_cookie`](../library/sctp_engine/src/handshake.rt#L88-L104) passes the result of [`cookie::authentic`](../library/sctp_engine/src/cookie.rt#L82) into [`accept_cookie`](../library/sctp_control/src/lib.rt#L25-L31). [`no_forged_cookie`](../library/sctp_control/specs/Lib.antt#L23-L24) proves that a **false** authentication result always causes rejection. The correctness of the authentication result is an assumption.
+* [Step 3](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1.5-2.3.1) checks ports and the verification tag. The engine compares the header and cookie fields with its configuration. The separate [`invalid_tag` theorem](../library/sctp_association/specs/Lib.antt#L72-L74) shows that a failed tag check blocks the network event.
+* [Step 4](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1.5-2.4.1) checks age. [`fresh_cookie`](../library/sctp_control/specs/Lib.antt#L26-L28) proves that acceptance implies successful authentication and `issued ≤ now ≤ issued + life`. For a cookie created at 2 ms and the engine's 60,000 ms lifetime, 60,002 passes the time check and 60,003 fails. The RFC also requires a Stale Cookie ERROR. The [packet test](../library/sctp_engine/src/tests.rt#L36-L50) currently expects silent rejection of the expired cookie. The age proof covers only the decision to reject.
+* [Steps 5–6](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1.5-2.5.1) establish the association and acknowledge the echo. The [`Machine::network` handshake contract](../library/sctp_association/src/lib.rt#L222-L225) requires a positive authentication flag on the event-4 route. Sending the reply is a separate [engine action](../library/sctp_engine/src/handshake.rt#L110-L115).
+
+For a second way to follow these links, find `9260/5.1.5/03`, `/05` and `/06` in the [coverage matrix](../tests/library/net/coverage/requirements.csv). The suffix counts occurrences of requirement keywords within the section. It differs from the RFC's step number. Read the scope column to see how much of each sentence has evidence.
+
+## What if a packet is lost?
+
+**Safety** says an early reply cannot complete the active sequence. **Progress** asks whether it ever finishes. [`timeout_stutters`](../library/sctp_association/specs/Lib.antt#L76-L79) proves that one timeout preserves the phase, in line with the RFC's [INIT](https://www.rfc-editor.org/rfc/rfc9260.html#section-4-7.2.1) and [COOKIE ECHO](https://www.rfc-editor.org/rfc/rfc9260.html#section-4-7.3.1) retry rules. [`delay_preserves` and `active_progress`](../library/sctp_association/specs/Lib.antt#L185-L198) extend this to any finite runs of timeouts between OPEN, INIT ACK and COOKIE ACK, **provided those replies arrive in order before give-up**. A failed peer can leave that condition false. The [live timer](../library/sctp_engine/src/sender.rt#L366-L378) has a retry limit.
+
+In [`cookie_is_bound_and_fresh`](../library/sctp_engine/src/tests.rt#L36-L59) the test discards the first COOKIE ACK, advances the clock, delivers a repeated COOKIE ECHO and returns the second COOKIE ACK. This checks a specific interaction between two endpoints, packet bytes and timers that the single-endpoint history leaves abstract.
+
+## Run the checks
+
+After [bootstrapping](SCTP.md#bootstrap-from-scratch), run these commands from `rattle/` on x86-64 Linux. The first pair asks AnTT to check the mathematical arguments without its cache.
+
+```sh
+(cd library/sctp_association && ../../build/cargo/release/antt check --no-cache specs)
+(cd library/sctp_control && ../../build/cargo/release/antt check --no-cache specs)
+```
+
+Next check the executable contracts and run the examples. [`checked=off`](../bazel/checked.sh#L78) selects local checking instead of importing previously checked release artifacts.
+
+```sh
+export PATH="$PWD/build/bin:$PATH"
+bazel build --define checked=off //library/sctp_association //library/sctp_control //library/sctp_engine
+bazel test --define checked=off --nocache_test_results \
+  //library/sctp_association:sctp_association_test \
+  //library/sctp_control:sctp_control_test \
+  //library/sctp_engine:sctp_engine_test
+```
+
+For other properties, use the [proof catalogue](SCTP_PROOFS.md), the [engine's assumptions and limits](SCTP_ENGINE.md#assumptions-and-limits) and the [full SCTP checks](../tests/library/net/check-sctp.sh).
