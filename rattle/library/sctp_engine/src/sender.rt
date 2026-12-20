@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Conservative single-flight scheduler for classic DATA. Separating sent
 //! and acknowledged cursors keeps fragments immutable until the peer ACKs.
-use super::{Endpoint, transport, PMDCS, MAX_RECORD};
+use super::{Endpoint, transport, PMDCS, policy};
 use super::packet::{chunk, data, put16, put32, word};
 
 pub(super) struct Path {
@@ -54,8 +54,9 @@ impl Endpoint {
     /// A deadline requests negotiated ordered PR-SCTP (RFC 3758 §4.1).
     pub fn send(&mut self, now: u64, stream: u16, ppid: u32, unordered: bool,
                 expires: Option<u64>, bytes: &[u8]) -> bool {
-        if !self.established() || self.busy() || stream >= self.outbound_streams()
-            || bytes.is_empty() || bytes.len() > MAX_RECORD { return false; }
+        if !policy::admissible(self.state(), self.busy(), stream, self.outbound_streams(), bytes.len()) {
+            return false;
+        }
         if let Some(end) = expires {
             if !sctp_control::can_time(self.supports_timed(), unordered, bytes.len(), self.rwnd, now, end) {
                 return false;

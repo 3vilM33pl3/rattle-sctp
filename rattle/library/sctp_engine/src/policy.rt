@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+#![dialect(Rattle)]
+
+/// RFC 9260 §§6.5, 9.2. No new DATA during handshake, drain or shutdown.
+#[total]
+pub(super) fn admissible(phase: u8, busy: bool, stream: u16, count: u16, size: usize) -> bool
+    ensures { result ≡ specs.admission phase busy stream count size }
+    ensures established { result ≡ true → (phase ≡ 3) × (busy ≡ false) × (stream < count) }
+{
+    phase == 3 && !busy && stream < count && size > 0 && size <= 16384
+}

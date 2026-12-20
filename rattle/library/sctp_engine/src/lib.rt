@@ -8,6 +8,7 @@ mod handshake;
 mod sender;
 mod input;
 mod reconfig;
+mod policy;
 
 use std::fs::File;
 use std::io::{self, Error, ErrorKind, Read};
@@ -18,7 +19,6 @@ use packet::{chunk, packet, PR, RESET};
 use sender::{Path, Record};
 pub use sctp_delivery::Message;
 
-const MAX_RECORD: usize = 16384;
 const PMDCS: u32 = 1152;
 
 /// One complete SCTP packet. Path indexes a caller-validated set of peer addresses.

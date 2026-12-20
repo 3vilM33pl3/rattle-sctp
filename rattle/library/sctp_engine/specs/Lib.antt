@@ -1,0 +1,64 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Compose the single-flight DATA trace (§§6.2–6.3) with reconstruction
+-- (§6.9). The model begins after the association is established. It assumes
+-- a stable receiver, immutable retransmissions, sufficient receive credit,
+-- one active path and timer service. The schedule indexes logical fragments,
+-- not wrapping TSNs. PR-SCTP abandonment has a different delivery contract.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.sctp_transport.specs use Attempts, transfer, successor, at_most_once, reliable_progress
+from Rattle.sctp_delivery.specs use assemble, fragments, reconstruct
+from native.Bool use eqb, ltb, leb
+from native.List use length
+from std.Bool use Bool, cond, false, true, not, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌≡◌, ◌∙◌
+
+abbrev pub Schedule : Type 0
+Schedule = ℕ → Attempts
+
+-- No partial payload is delivered. The first component records completion
+-- of all acknowledgement rounds, the second the bytes eligible for delivery.
+abbrev pub exchange : ℕ → ℕ → ℕ → List (List ℕ) → Schedule → Bool × List ℕ
+exchange _ _ _ [] _ = (true, [])
+exchange base budget i (part ∷ rest) network =
+    let step = transfer base false budget (network i) in
+    let more = exchange (successor base) budget (i + 1) rest network in
+    cond (step.1 && more.0)
+        (true, cond (eqb step.0 1) (part ++ more.1) more.1)
+        (false, [])
+
+-- Even with arbitrary loss or exhaustion, a successful exchange cannot
+-- silently omit a fragment. Each acknowledged part has one new reception.
+pub exact : (base budget i : ℕ) (parts : List (List ℕ)) (network : Schedule) →
+    let outcome = exchange base budget i parts network in
+    outcome.0 ≡ true → outcome.1 ≡ assemble parts
+exact base budget i [] network done = refl
+exact base budget i (part ∷ rest) network done =
+    grind (at_most_once base false budget (network i),
+        exact (successor base) budget (i + 1) rest network)
+
+-- Loss before and after a successful two-way attempt may vary per fragment.
+abbrev pub fair : Schedule → Schedule → Schedule
+fair prefix suffix i = prefix i ++ (true, true) ∷ suffix i
+
+pub progress : (base budget i : ℕ) (parts : List (List ℕ)) (prefix suffix : Schedule) →
+    ((j : ℕ) → length (prefix j) ≤ budget) →
+    exchange base budget i parts (fair prefix suffix) ≡ (true, assemble parts)
+progress base budget i [] prefix suffix fits = refl
+progress base budget i (part ∷ rest) prefix suffix fits =
+    rw (reliable_progress base budget (prefix i) (suffix i) (fits i),
+        progress (successor base) budget (i + 1) rest prefix suffix fits) refl
+
+-- RFC 9260 §§6.1–6.3 and 6.9. Any cut positions, any finite message,
+-- including rollover of the sequence number between fragments.
+pub reliable_record : (base budget : ℕ) (message cuts : List ℕ) (prefix suffix : Schedule) →
+    ((j : ℕ) → length (prefix j) ≤ budget) →
+    exchange base budget 0 (fragments message cuts) (fair prefix suffix) ≡ (true, message)
+reliable_record base budget message cuts prefix suffix fits =
+    progress base budget 0 (fragments message cuts) prefix suffix fits
+        ∙ ap (λ bytes. (true, bytes)) (reconstruct message cuts)
+
+-- RFC 9260 §§6.5, 9.2. This profile queues exactly one record at a time.
+abbrev pub admission : ℕ → Bool → ℕ → ℕ → ℕ → Bool
+admission phase busy stream count size =
+    eqb phase 3 && not busy && ltb stream count && ltb 0 size && leb size 16384
