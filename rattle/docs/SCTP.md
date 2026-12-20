@@ -2,7 +2,7 @@
 
 This is experimental SCTP support for x86-64 Linux. It has two layers.
 
-* [`library/sctp`](../library/sctp) contains wire-format helpers and associated contracts from [RFC 9260](https://www.rfc-editor.org/rfc/rfc9260): header and chunk parsing, DATA flags, serial-number helpers, and CRC32C packet checksums.
+* [`library/sctp`](../library/sctp) contains wire-format helpers and associated contracts from [RFC 9260](https://www.rfc-editor.org/rfc/rfc9260). These cover header and chunk parsing, DATA flags, serial-number helpers, and CRC32C packet checksums.
 * [`library/std/src/net/sctp.rt`](../library/std/src/net/sctp.rt) and its `sctp/` modules expose native Linux one-to-one and one-to-many endpoints, record boundaries, notifications, multihoming, and selected socket options from [RFC 6458](https://www.rfc-editor.org/rfc/rfc6458). The SCTP state machine, congestion control, retransmission, and association management remain in the Linux kernel.
 
 The implementation is a fork-side adaptation of [3vilM33pl3/rust-sctp at `b81351507`](https://github.com/3vilM33pl3/rust-sctp/commit/b81351507). The interop fixture compares a Rattle endpoint with that fork's stage-1 compiler, not with an independently implemented SCTP stack.
@@ -40,7 +40,7 @@ bazel test --define checked=off //compiler/backend/refinement/linux/tests:linux_
 
 The loopback tests cover one-to-one and one-to-many associations, IPv4/IPv6, record boundaries, shutdown notifications, multihoming, and selected option behavior. `sctp_options` exercises option layouts and rejects oversized variable-length inputs. The test definitions require Linux SCTP and loopback access.
 
-For cross-compiler interoperation, first build the referenced rust-sctp fork and pass its stage-1 directory:
+For cross-compiler interoperation, first build the referenced rust-sctp fork and pass its stage-1 directory.
 
 ```sh
 tests/library/net/sctp_interop/run.sh \
@@ -49,21 +49,34 @@ tests/library/net/sctp_interop/run.sh \
 
 The fixture exchanges data on stream 1, checks the PPID `0x01020304`, and sends a reply in the opposite direction. It needs a Linux kernel with SCTP enabled and a supplied rust-sctp stage-1 compiler and its libraries. The supplied stage1 need not have been built from the reference commit above. The script compiles the Rust peer with whichever stage1 directory you provide.
 
-For explicit UDP encapsulation, [`set_remote_udp_encaps_port`](../library/std/src/net/sctp/options.rt) follows [RFC 6951](https://www.rfc-editor.org/rfc/rfc6951). Run the dedicated fixture from `rattle/`:
+For explicit UDP encapsulation, [`set_remote_udp_encaps_port`](../library/std/src/net/sctp/options.rt) follows [RFC 6951](https://www.rfc-editor.org/rfc/rfc6951). Call it before connecting. Run the dedicated fixture from `rattle`.
 
 ```sh
 tests/library/net/sctp_udp/run.sh
 ```
 
-This fixture requires a new Linux user and network namespace. The script brings up loopback and configures Linux's SCTP UDP listener inside that namespace; the namespace prevents it from changing the host's listener. It observes both IPv4 and IPv6 UDP-encapsulated DATA and rejects a native, unencapsulated fallback.
+This fixture requires a new Linux user and network namespace. The script brings up loopback and configures Linux's SCTP UDP listener inside that namespace. The namespace prevents it from changing the host's listener. It observes both IPv4 and IPv6 UDP-encapsulated DATA and rejects a native, unencapsulated fallback.
 
-The wire-model check is separate from the kernel-backed implementation tests. From `rattle/`, check the AnTT specifications directly with:
+The wire-model check is separate from the kernel-backed implementation tests. From `rattle`, check the AnTT specifications directly with the following command.
 
 ```sh
 cd library/sctp && ../../build/cargo/release/antt check --no-cache specs
 ```
 
-This command checks the model in `specs/`; it does not establish correctness of the native socket wrapper or of the Linux kernel.
+This command checks the model in `specs/`. It does not establish correctness of the native socket wrapper or of the Linux kernel.
+
+## Proof to RFC map
+
+These pointers identify the local model, contracts, and proof files for selected RFC sections. They do not establish overall RFC conformance.
+
+| RFC section | Rattle source | Model or proof pointer |
+|---|---|---|
+| [RFC 1982 §3.2](https://www.rfc-editor.org/rfc/rfc1982#section-3.2) and [RFC 9260 §1.6](https://www.rfc-editor.org/rfc/rfc9260#section-1.6) | [`tsn_before`](../library/sctp/src/lib.rt#L19) | [`before`](../library/sctp/specs/Lib.antt#L8) and [`serial_asymmetric` plus `half_range`](../library/sctp/specs/Lib.antt#L89) |
+| [RFC 9260 §3.2](https://www.rfc-editor.org/rfc/rfc9260#section-3.2) | [`padded_length` and `parse_chunk`](../library/sctp/src/lib.rt#L28) | [`padded`, `extent_bounds`, and `chunk_progress`](../library/sctp/specs/Lib.antt#L16) and [`padded_length-default_tactic`](../library/sctp/proofs/Lib.antt#L4) |
+| [RFC 9260 §3.3.1](https://www.rfc-editor.org/rfc/rfc9260#section-3.3.1) | [`data_flags` and `parse_data`](../library/sctp/src/lib.rt#L171) | [`has_data` and `nonempty_data`](../library/sctp/specs/Lib.antt#L45) |
+| [RFC 9260 Appendix A](https://www.rfc-editor.org/rfc/rfc9260#appendix-A) and [§6.8](https://www.rfc-editor.org/rfc/rfc9260#section-6.8) | [`crc32c` and `packet_checksum`](../library/sctp/src/lib.rt#L234) | [`crc_bit`, `packet_crc`, and `masked_packet`](../library/sctp/specs/Lib.antt#L48) plus [`update_crc`](../library/sctp/proofs/Invariants.antt#L4) |
+| [RFC 6458 §3.1.4](https://www.rfc-editor.org/rfc/rfc6458#section-3.1.4) and [§6](https://www.rfc-editor.org/rfc/rfc6458#section-6) | [`flags`, `receive`, and `SctpNotification::parse`](../library/std/src/net/sctp/record.rt#L45) | [`sctp_loopback.rt`](../tests/library/net/sctp_loopback.rt#L27) exercises record boundaries and shutdown notifications |
+| [RFC 6458 §8.1.31](https://www.rfc-editor.org/rfc/rfc6458#section-8.1.31) and [RFC 6951](https://www.rfc-editor.org/rfc/rfc6951) | [`SctpSendInfo`](../library/std/src/net/sctp/options.rt#L27) and [`set_remote_udp_encaps_port`](../library/std/src/net/sctp/options.rt#L255) | [`sctp_options`](../library/std/tests/sctp_options/src/main.rt#L24) and [`sctp_udp`](../tests/library/net/sctp_udp/src/main.rt#L9) |
 
 ## Small example
 
@@ -90,14 +103,14 @@ For message metadata, set a default [`SctpSendInfo`](../library/std/src/net/sctp
 
 ## Scope and assumptions
 
-This is not a complete SCTP protocol implementation or a full protocol proof. The wire crate contains local arithmetic and bounds contracts for the helpers it contains; the kernel-backed layer relies on foreign Linux calls and on the kernel's SCTP implementation. Kernel ABI layouts, socket-option numbers, native byte order, address encoding, scheduler behavior, and the host's SCTP configuration are external assumptions and are not checked by Rattle at runtime.
+This is not a complete SCTP protocol implementation or a full protocol proof. The wire crate contains local arithmetic and bounds contracts for the helpers it contains. The kernel-backed layer relies on foreign Linux calls and on the kernel's SCTP implementation. Kernel ABI layouts, socket-option numbers, native byte order, address encoding, scheduler behavior, and the host's SCTP configuration are external assumptions and are not checked by Rattle at runtime.
 
-In particular:
+The main boundaries are as follows.
 
-* Linux SCTP is a hard dependency. UDP encapsulation is opt-in through RFC 6951; there is no automatic user-space fallback and no user-space SCTP implementation in this fork.
-* The receive path currently does not expose SCTP receive control messages (including `SCTP_RCVINFO`), and the public send path has no per-send ancillary-info API; use endpoint defaults where supported.
-* Requesting data-I/O metadata can therefore make Linux set `MSG_CTRUNC`; the receive API exposes the control-truncated flag but cannot recover the omitted cmsg.
-* The exposed options are a selected Linux/RFC 6458 surface, plus partial-reliability policies from [RFC 3758](https://www.rfc-editor.org/rfc/rfc3758) and [RFC 7496](https://www.rfc-editor.org/rfc/rfc7496), stream scheduling from [RFC 8260](https://www.rfc-editor.org/rfc/rfc8260), and AUTH key setup from [RFC 4895](https://www.rfc-editor.org/rfc/rfc4895). Unsupported options and platform variants are outside this slice.
-* SCTP serial-number reasoning follows [RFC 1982](https://www.rfc-editor.org/rfc/rfc1982), but the repository does not provide a proof of the complete SCTP protocol, Linux's implementation, or end-to-end network behavior.
+* Linux SCTP is a hard dependency. UDP encapsulation is opt-in through RFC 6951. There is no automatic user-space fallback and no user-space SCTP implementation in this fork.
+* The receive path currently does not expose SCTP receive control messages, including `SCTP_RCVINFO`. The public send path has no per-send ancillary-info API. Use endpoint defaults where supported.
+* Requesting data-I/O metadata can therefore make Linux set `MSG_CTRUNC`. The receive API exposes the control-truncated flag but cannot recover the omitted cmsg.
+* The exposed options are a selected Linux and [RFC 6458](https://www.rfc-editor.org/rfc/rfc6458) surface. They include partial-reliability policies from [RFC 3758](https://www.rfc-editor.org/rfc/rfc3758) and [RFC 7496](https://www.rfc-editor.org/rfc/rfc7496), stream scheduling from [RFC 8260](https://www.rfc-editor.org/rfc/rfc8260), and AUTH key setup from [RFC 4895](https://www.rfc-editor.org/rfc/rfc4895). Unsupported options and platform variants are outside this implementation.
+* SCTP serial-number reasoning follows [RFC 1982](https://www.rfc-editor.org/rfc/rfc1982). The repository does not provide a proof of the complete SCTP protocol, Linux's implementation, or end-to-end network behavior.
 
 Treat these targets as research-preview experiments on a trusted, suitably configured Linux host, not as a portable or security-audited SCTP stack.
