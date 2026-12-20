@@ -242,6 +242,7 @@ impl Endpoint {
         for k in 0..self.paths.len() {
             let mut before = 0;
             let mut bytes = 0;
+            let mut credited = false;
             let mut sample = None;
             let mut restart = false;
             for i in 0..self.slots.len() {
@@ -251,12 +252,16 @@ impl Endpoint {
                     if before == 0 { restart = received[i]; }
                     before += s.wire;
                 }
-                if received[i] && !s.seen && !s.probe {
+                if received[i] && !s.seen {
+                    credited = true;
+                    // A zero-window DATA probe proves reachability but
+                    // supplies no congestion credit or RTT sample.
+                    if s.probe { continue; }
                     bytes += s.wire;
                     if sample.is_none() && !s.ambiguous { sample = Some(elapsed(now,s.sent)); }
                 }
             }
-            if bytes != 0 { self.reachable(k as u16,now); }
+            if credited { self.reachable(k as u16,now); }
             let p = &mut self.paths[k];
             if bytes != 0 {
                 p.limited = false;
@@ -366,7 +371,7 @@ impl Endpoint {
             if now < self.due { return; }
             let kind = self.flight[0];
             let limit = if kind == 1 || kind == 10 { 8 } else { 10 };
-            if !self.failed_attempt(self.path,limit,false,now) { return; }
+            if !self.failed_attempt(self.flight_path,limit,false,now) { return; }
             if kind == 7 { self.flight = chunk(7,0,&self.rx.cumulative().to_be_bytes()); }
             self.transmit(now);
             return;

@@ -68,6 +68,7 @@ pub struct Endpoint {
     record: Option<Record>,
     // T1, T2, reset and FORWARD TSN use the control timer. DATA uses per-path T3.
     flight: Vec<u8>,
+    flight_path: u16,
     sent_at: u64,
     due: u64,
     retries: u32,
@@ -105,7 +106,7 @@ impl Endpoint {
             probe_serial: 0, probe_cursor: 0, next_burst: 0, association_errors: 0,
             rwnd: 0, retained: Retained::new(initial.wrapping_sub(1)),
             slots: Vec::new(), recovery: None,
-            record: None, flight: Vec::new(), sent_at: 0, due: 0, retries: 0,
+            record: None, flight: Vec::new(), flight_path: 0, sent_at: 0, due: 0, retries: 0,
             next_request: initial, expected_request: 0, resetting: None,
             last_response: None, deferred: None,
         }
@@ -162,6 +163,8 @@ impl Endpoint {
     }
 
     fn transmit(&mut self, now: u64) {
+        // A primary change must not move a pending control timeout.
+        self.flight_path = self.path;
         let tag = if self.flight[0] == 1 { 0 } else { self.peer_tag };
         let bytes = packet(self.local, self.peer, tag, &self.flight);
         if self.outbox.len() < 64 { self.outbox.push(Datagram { path: self.path, bytes }); }

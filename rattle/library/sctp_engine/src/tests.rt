@@ -710,3 +710,34 @@ fn timed_record_requires_immediate_transmission() {
     let record = b.pop().unwrap();
     assert!(record.sequence == Some(0) && record.payload.as_slice() == b"fresh");
 }
+
+#[test]
+fn control_timeout_follows_the_original_destination() {
+    let (mut a,mut b) = connected();
+    assert!(a.reset_stream(0,5));
+    assert_eq!(a.take_packet().unwrap().path,0);
+    assert!(a.set_primary(1));
+    a.tick(1005);
+    assert!(a.path_errors(0) == Some(1) && a.path_errors(1) == Some(0));
+    let retry = a.take_packet().unwrap();
+    assert!(retry.path == 1 && retry.bytes[12] == 130);
+    b.input(&retry.bytes,1,1006);
+    deliver(&mut b,&mut a,1007);
+    assert!(!a.busy() && a.path() == 1);
+}
+
+#[test]
+fn acknowledged_window_probe_clears_path_and_association_errors() {
+    let (mut a,mut b) = connected();
+    assert!(a.heartbeat(0,5));
+    a.take_packet().unwrap();
+    a.tick(1005);
+    assert!(a.path_errors(0) == Some(1) && a.association_errors == 1);
+    a.input(&packet(200,100,11,&sack(0xfffffffe,0,&[],None)),0,1006);
+    assert!(a.send(1007,1,7,false,None,b"x"));
+    a.tick(3007);
+    deliver(&mut a,&mut b,3008);
+    deliver(&mut b,&mut a,3009);
+    assert!(!a.busy() && a.path_errors(0) == Some(0) && a.association_errors == 0);
+    assert_eq!(a.paths[0].rto,2000);
+}
