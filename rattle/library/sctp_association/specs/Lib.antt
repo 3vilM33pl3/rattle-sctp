@@ -228,3 +228,29 @@ forward_confirmed xs = rw (forward_agrees [] xs) (handshake_invariant (history [
 -- RFC 9260 §10. Application requests and internal queue/timer events.
 abbrev pub local : ℕ → Bool
 local e = eqb e 1 || eqb e 6 || eqb e 7 || eqb e 13 || eqb e 11
+
+-- RFC 9260 §§3.2, 8.5. Wire kinds are not the internal event numbers.
+-- Kind 10 selects the COOKIE ECHO tag rule, never evidence of a valid MAC.
+abbrev pub event_of : ℕ → ℕ
+event_of k =
+    cond (eqb k 1) 2 (cond (eqb k 2) 3 (cond (eqb k 10) 4 (cond (eqb k 11) 5
+    (cond (eqb k 6) 11 (cond (eqb k 7) 8 (cond (eqb k 8) 9 (cond (eqb k 14) 10 0)))))))
+
+abbrev pub reflected : ℕ → Bool → Bool
+reflected k low = (eqb k 6 || eqb k 14) && low
+
+abbrev pub dispatch : ℕ → ℕ → Bool → ℕ → ℕ → ℕ → Bool
+dispatch s k low tag own peer =
+    tag_ok (event_of k) tag own peer (reflected k low)
+        && (ltb 0 s || eqb k 1 || eqb k 10)
+
+abbrev pub data_phase : ℕ → Bool
+data_phase s = leb 3 s && ltb s 6
+
+abbrev pub sack_phase : ℕ → Bool
+sack_phase s = leb 3 s
+
+-- A duplicate SHUTDOWN ACK after COMPLETE loss is answered out of the
+-- blue with its reflected tag. An aborted endpoint sends no such answer.
+abbrev pub repeat_complete : Bool → ℕ → ℕ → ℕ → Bool
+repeat_complete failed k tag own = not failed && eqb k 8 && eqb tag own && ltb 0 tag

@@ -228,3 +228,58 @@ impl Machine {
         self.phase = receive(self.phase, event, busy, tag, local_tag, peer_tag, reflected, authenticated);
     }
 }
+
+/// RFC 9260 §§3.2, 8.5. Only the cookie handler may attest to authentication.
+#[total]
+pub fn event_of(kind: u8) -> u8
+    ensures { result ≡ specs.event_of kind }
+{
+    match kind {
+        1 => INIT,
+        2 => INIT_ACK,
+        10 => VALID_COOKIE_ECHO,
+        11 => COOKIE_ACK,
+        6 => ABORT,
+        7 => SHUTDOWN,
+        8 => SHUTDOWN_ACK,
+        14 => SHUTDOWN_COMPLETE,
+        _ => INVALID,
+    }
+}
+
+/// Shared by packet input and lifecycle replay. The result carries the
+/// control event and T bit. None rejects the rest of this datagram.
+#[total]
+pub fn dispatch(phase: u8, kind: u8, low: bool, tag: u32, own: u32, peer: u32) -> Option<(u8,bool)>
+    ensures {
+        result ≡ cond (specs.dispatch phase kind low tag own peer)
+            (Some (specs.event_of kind, specs.reflected kind low)) None
+    }
+{
+    let event = event_of(kind);
+    let reflected = (kind == 6 || kind == 14) && low;
+    if !valid_tag(event, tag, own, peer, reflected) { return None; }
+    if phase == CLOSED && kind != 1 && kind != 10 { return None; }
+    Some((event,reflected))
+}
+
+#[total]
+pub fn data_phase(phase: u8) -> bool
+    ensures { result ≡ specs.data_phase phase }
+{
+    phase >= ESTABLISHED && phase < SHUTDOWN_RECEIVED
+}
+
+#[total]
+pub fn sack_phase(phase: u8) -> bool
+    ensures { result ≡ specs.sack_phase phase }
+{
+    phase >= ESTABLISHED
+}
+
+#[total]
+pub fn repeat_complete(failed: bool, kind: u8, tag: u32, own: u32) -> bool
+    ensures { result ≡ specs.repeat_complete failed kind tag own }
+{
+    !failed && kind == 8 && tag == own && tag != 0
+}

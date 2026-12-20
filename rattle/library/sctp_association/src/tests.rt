@@ -111,3 +111,21 @@ fn local_and_wire_events_cannot_impersonate_each_other() {
     m.network(SHUTDOWN_ACK, true, 7, 7, 8, false, false);
     assert_eq!(m.state(), SHUTDOWN_PENDING);
 }
+
+#[test]
+fn wire_dispatch_guards() {
+    assert_eq!(dispatch(CLOSED, 1, true, 0, 41, 32), Some((INIT,false)));
+    assert_eq!(dispatch(CLOSED, 10, false, 41, 41, 32), Some((VALID_COOKIE_ECHO,false)));
+    assert_eq!(dispatch(CLOSED, 11, false, 41, 41, 32), None);
+    assert_eq!(dispatch(COOKIE_ECHOED, 11, false, 41, 41, 32), Some((COOKIE_ACK,false)));
+    assert_eq!(dispatch(ESTABLISHED, 0, true, 32, 41, 32), None);
+    assert_eq!(dispatch(ESTABLISHED, 0, true, 41, 41, 32), Some((INVALID,false)));
+    assert_eq!(dispatch(SHUTDOWN_ACK_SENT, 14, true, 32, 41, 32), Some((SHUTDOWN_COMPLETE,true)));
+    assert_eq!(dispatch(SHUTDOWN_ACK_SENT, 14, true, 41, 41, 32), None);
+    assert!(repeat_complete(false,8,41,41));
+    assert!(!repeat_complete(true,8,41,41));
+    assert!(!repeat_complete(false,8,0,0));
+    assert!(data_phase(SHUTDOWN_SENT));
+    assert!(!data_phase(SHUTDOWN_RECEIVED));
+    assert!(sack_phase(SHUTDOWN_RECEIVED));
+}
