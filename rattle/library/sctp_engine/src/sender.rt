@@ -179,7 +179,7 @@ impl Endpoint {
             let flags = sctp_control::flags(r.cursor, end, r.bytes.len(), r.unordered);
             let frame = data(tsn, r.stream, r.ssn, r.ppid, flags, part);
             let wire = frame.len() as u32;
-            assert!(self.retained.stage(frame));
+            assert!(self.retained.stage(frame,part));
             r.cursor = end;
             self.slots.push(Slot {
                 path: self.path, wire, payload, sent: now, ambiguous: false, probe,

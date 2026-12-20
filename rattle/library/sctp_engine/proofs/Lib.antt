@@ -1,1 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.sctp_engine.crate.needs use receipt-consume-returns-clause-refines-goal
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.sctp_engine.specs use retired_prefix, receive_refines
+from Rattle.core.specs.Lemmas.Auto use auto
+pub from Rattle.core.specs.Lemmas.Auto use with_lists as retained-impl-Retained-stage-default_tactic
+pub ruleset retained-impl-Retained-3-apply-default_tactic = (auto, retired_prefix)
+
+pub receipt-consume-returns-clause-refines {𝓁} : receipt-consume-returns-clause-refines-goal {𝓁}
+receipt-consume-returns-clause-refines known n origin s e sid dup ok valid next mask tsn =
+    grind (receive_refines n origin s e valid)

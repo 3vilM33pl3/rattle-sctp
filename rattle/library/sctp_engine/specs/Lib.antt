@@ -4,9 +4,10 @@
 -- a stable receiver, immutable retransmissions, sufficient receive credit,
 -- one active path and timer service. The schedule indexes logical fragments,
 -- not wrapping TSNs. PR-SCTP abandonment has a different delivery contract.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌^◌, ◌<◌, ◌-◌
 from Rattle.sctp_transport.specs use Attempts, transfer, successor, at_most_once, reliable_progress
-from Rattle.sctp_delivery.specs use assemble, fragments, reconstruct
+from Rattle.sctp_delivery.specs use assemble, fragments, reconstruct, distance, wire_credit
+from Rattle.sctp_exchange.specs use discharged, wire, State, Event, step, allowed
 from native.Bool use eqb, ltb, leb
 from native.List use length
 from std.Bool use Bool, cond, false, true, not, ◌&&◌
@@ -62,3 +63,25 @@ reliable_record base budget message cuts prefix suffix fits =
 abbrev pub admission : ℕ → Bool → ℕ → ℕ → ℕ → Bool
 admission phase busy stream count size =
     eqb phase 3 && not busy && ltb stream count && ltb 0 size && leb size 16384
+
+-- RFC 9260 §§1.6, 6.2.1. A cumulative wire ACK applied by Retained
+-- discards exactly the prefix selected by the two-peer discharge rule.
+
+pub retired_prefix : (base ack i n : ℕ) →
+    base < 2 ^ 32 → ack < 2 ^ 32 → i < 64 → n ≤ 64 →
+    n ≡ distance base ack →
+    discharged (wire (base + 1)) (wire (base + i + 1)) ack ≡ ltb i n
+retired_prefix base ack i n b a narrow fits amount = grind
+
+-- RFC 9260 §§6.2 and 6.7. For a DATA acceptance represented by the
+-- exchange model, the new wire cursor and scoreboard coincide with that
+-- exchange's receiver state, independently of the initial wire TSN.
+pub receive_refines : (n origin : ℕ) (s : State) (e : Event) →
+    allowed n s e ≡ true →
+    let next = wire (origin + s.1) in
+    let tsn = wire (origin + e.0) in
+    let after = step n s e in
+    wire_credit next s.2 (distance next tsn) ≡ (wire (origin + after.1), after.2)
+receive_refines n origin s e valid =
+    let d : distance (wire (origin + s.1)) (wire (origin + e.0)) ≡ e.0 - s.1 = grind in
+    grind only (d, valid)

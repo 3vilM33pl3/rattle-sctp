@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: Apache-2.0
+#![dialect(Rattle)]
+// RFC 9260 §§3.3.1, 6.2, 6.7. Only validated DATA may advance the
+// cumulative ACK. The returned duplicate TSN describes the prior state.
+ghost { from Rattle.sctp.specs use has_data, be32, be16, distance };
+ghost { from Rattle.sctp_delivery.specs use slot, wire_credit, reports };
+ghost { from Rattle.sctp_exchange.specs use State, Event, wire, step, allowed };
+ghost { from native.Bits use test_bit };
+use sctp_delivery::Receiver;
+
+#[total]
+pub(super) fn consume(rx: &mut Receiver, bytes: &[u8], deferred: Option<(u32,u32,u16)>)
+    -> Option<(bool,u16,Option<u32>)>
+    ensures ignored { result ≡ None → rx.new ≡ rx.old }
+    ensures rejected { (sid : ℕ) (dup : _) → result ≡ Some (false,sid,dup) → rx.new ≡ rx.old }
+    ensures duplicate {
+        (ok : _) (sid tsn : ℕ) → result ≡ Some (ok,sid,Some tsn) →
+            (ok ≡ false) × (tsn ≡ be32 bytes.now 4) × (rx.new ≡ rx.old)
+    }
+    ensures refines {
+        (n origin : ℕ) (s : State) (e : Event) (sid : ℕ) (dup : _) →
+            result ≡ Some (true,sid,dup) → allowed n s e ≡ true →
+            rx.old.next ≡ wire (origin + s.1) → rx.old.mask ≡ s.2 →
+            be32 bytes.now 4 ≡ wire (origin + e.0) →
+            (rx.new.next ≡ wire (origin + (step n s e).1)) × (rx.new.mask ≡ (step n s e).2)
+    }
+    ensures accepted {
+        (sid : ℕ) (dup : _) → result ≡ Some (true,sid,dup) →
+            let d = distance rx.old.next (be32 bytes.now 4) in
+            (has_data bytes.now ≡ true) × (sid ≡ be16 bytes.now 8)
+            × (slot rx.old.mask d < 64)
+            × ((rx.new.next, rx.new.mask) ≡ wire_credit rx.old.next rx.old.mask d)
+    }
+{
+    let d = sctp::parse_data(bytes)?;
+    if let Some((_, barrier, stream)) = deferred {
+        if stream == d.stream && sctp::tsn_before(barrier, d.tsn) { return None; }
+    }
+    let duplicate = if rx.duplicate(d.tsn) { Some(d.tsn) } else { None };
+    let accepted = rx.receive(d.tsn, d.stream, d.sequence.unwrap_or(0),
+        u32::from_be_bytes(d.ppid), d.flags, &bytes[16..16+d.payload_len]);
+    Some((accepted,d.stream,duplicate))
+}
+
+/// Capture all SACK fields from the same immutable receiver state.
+#[total]
+pub(super) fn report(rx: &Receiver) -> (u32,u32,Vec<(u16,u16)>)
+    ensures cumulative { result.0 ≡ (rx.now.next + 4294967295) % 2 ^ 32 }
+    ensures credit { result.1 ≡ 65536 - rx.now.queue.used }
+    ensures gaps { (i : ℕ) → i < 64 → reports (i + 1) result.2 ≡ test_bit rx.now.mask i }
+{
+    (rx.cumulative(),rx.window(),rx.gaps())
+}

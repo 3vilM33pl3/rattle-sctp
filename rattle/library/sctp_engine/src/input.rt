@@ -5,22 +5,16 @@ use super::packet::{chunk, sack, short, word, validate};
 
 impl Endpoint {
     pub(super) fn reply_sack(&mut self, path: u16, duplicate: Option<u32>) {
-        let answer = sack(self.rx.cumulative(), self.rx.window(), &self.rx.gaps(), duplicate);
+        let (ack, credit, gaps) = super::receipt::report(&self.rx);
+        let answer = sack(ack, credit, &gaps, duplicate);
         self.emit(path, self.peer_tag, &answer);
     }
 
     fn on_data(&mut self, c: &[u8], path: u16, now: u64) {
         if self.state() < state::ESTABLISHED || self.state() >= state::SHUTDOWN_RECEIVED { return; }
-        let Some(d) = sctp::parse_data(c) else { return };
-        if let Some((_, barrier, stream)) = self.deferred {
-            // Hold new SSNs behind the barrier by withholding their ACK. Our
-            // peer waits for the reset response before sending.
-            if stream == d.stream && sctp::tsn_before(barrier, d.tsn) { return; }
-        }
-        let duplicate = if self.rx.duplicate(d.tsn) { Some(d.tsn) } else { None };
-        let accepted = self.rx.receive(d.tsn, d.stream, d.sequence.unwrap_or(0),
-            u32::from_be_bytes(d.ppid), d.flags, &c[16..16+d.payload_len]);
-        if accepted && d.stream >= self.inbound_streams() {
+        let Some((accepted,stream,duplicate)) = super::receipt::consume(&mut self.rx,c,self.deferred)
+            else { return };
+        if accepted && stream >= self.inbound_streams() {
             let error = [0,1,0,8,c[8],c[9],0,0];
             self.emit(path, self.peer_tag, &chunk(9, 0, &error));
         }

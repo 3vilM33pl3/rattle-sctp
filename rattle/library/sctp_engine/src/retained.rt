@@ -4,7 +4,7 @@
 // operation that releases retained DATA is cumulative acknowledgement.
 // Timer, path and missing-report bookkeeping has no mutable access to bytes.
 ghost { from native.List use get_elem? as at };
-ghost { from Rattle.sctp.specs use be32, has_data, distance };
+ghost { from Rattle.sctp.specs use be16, be32, has_data, distance };
 
 #[derive(Drop)]
 pub(super) struct Retained {
@@ -43,19 +43,21 @@ impl Retained {
     }
 
     #[total]
-    pub(super) fn stage(&mut self, frame: Vec<u8>) -> bool
+    pub(super) fn stage(&mut self, frame: Vec<u8>, payload: &[u8]) -> bool
         ensures invalid { result ≡ false → self.new ≡ self.old }
         ensures accepted {
             result ≡ true →
                 (self.new.through ≡ self.old.through)
                 × (self.new.frames ≡ self.old.frames ++ [ frame ])
                 × (has_data frame ≡ true)
+                × (drop 16 (take (be16 frame 2) frame) ≡ payload.now)
                 × (be32 frame 4 ≡ (self.old.through + length self.old.frames + 1) % 2 ^ 32)
         }
     {
         if self.frames.len() == 64 { return false; }
         let Some(d) = sctp::parse_data(&frame) else { return false };
         if d.tsn != self.next() || d.extent != frame.len() { return false; }
+        if &frame[16..16+d.payload_len] != payload { return false; }
         self.frames.push(frame);
         true
     }
@@ -114,6 +116,7 @@ impl Retained {
 }
 
 ghost { from Rattle.sctp_window.specs use scan };
+ghost { from Rattle.sctp_exchange.specs use discharged, wire };
 
 impl Retained {
     /// Validate the entire SACK before changing the send queue. The TSN
@@ -121,6 +124,10 @@ impl Retained {
     #[total]
     pub(super) fn apply(&mut self, ack: u32, gaps: &[u8]) -> Option<usize>
         ensures unchanged { result ≡ None → self.new ≡ self.old }
+        ensures prefix {
+            (n i : ℕ) → result ≡ Some n → i < length self.old.frames →
+            discharged (wire (self.old.through + 1)) (wire (self.old.through + i + 1)) ack ≡ ltb i n
+        }
         ensures committed {
             (n : ℕ) → result ≡ Some n →
                 (n ≡ distance self.old.through ack)
