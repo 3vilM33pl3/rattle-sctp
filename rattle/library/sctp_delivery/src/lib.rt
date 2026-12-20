@@ -25,7 +25,7 @@ fn recorded(mask: u64, offset: u32) -> bool
 
 /// RFC 9260 §§6.2 and 6.7. The 64 live slots are indexed from the next missing TSN.
 #[total]
-fn slot(mask: u64, offset: u32) -> u32
+pub fn slot(mask: u64, offset: u32) -> u32
     ensures { result ≡ specs.slot mask offset }
     ensures free { result < 64 → (result ≡ offset) × (test_bit mask result ≡ false) }
 {
@@ -72,8 +72,10 @@ fn advance(expected: u16, unordered: bool) -> u16
     if unordered { expected } else { expected.wrapping_add(1) }
 }
 
+/// RFC 9260 §§6.2, 6.7. Record a validated offset returned by slot,
+/// then return the first missing wire TSN and remaining gap bitmap.
 #[total]
-fn credit(next: u32, mask: u64, offset: u32) -> (u32, u64)
+pub fn credit(next: u32, mask: u64, offset: u32) -> (u32, u64)
     requires { offset < 64 }
     ensures { result ≡ specs.wire_credit next mask offset }
     ensures maximal { test_bit result.1 0 ≡ false }
