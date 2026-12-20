@@ -8,7 +8,7 @@ pub(super) struct Path {
     pub rto: u32,
     srtt: u32,
     variance: u32,
-    cwnd: u32,
+    pub(super) cwnd: u32,
     threshold: u32,
     partial: u32,
     errors: u32,

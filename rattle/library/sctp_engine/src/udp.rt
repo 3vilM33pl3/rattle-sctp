@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: Apache-2.0
+//! RFC 6951 transport. UDP port numbers are independent of inner SCTP ports.
+//! The caller supplies verified destination addresses for this association.
+use super::{Endpoint, Message, PMDCS, transport};
+use std::io::{self, Error, ErrorKind};
+use std::net::{SocketAddr, UdpSocket};
+use std::time::{Duration, Instant};
+
+pub struct UdpAssociation {
+    socket: UdpSocket,
+    peers: Vec<SocketAddr>,
+    started: Instant,
+    endpoint: Endpoint,
+    buffer: Vec<u8>,
+}
+
+impl UdpAssociation {
+    /// A passive association is ready to receive INIT immediately. Call open
+    /// for the active end. Each path must map to the same logical peer.
+    pub fn new(socket: UdpSocket, peers: Vec<SocketAddr>, local_port: u16,
+               peer_port: u16, streams: u16) -> io::Result<Self> {
+        if peers.is_empty() || peers.len() > 16 { return Err(Error::from(ErrorKind::InvalidInput)); }
+        let mut endpoint = Endpoint::new(local_port, peer_port, streams, peers.len() as u16)?;
+        for i in 0..peers.len() {
+            if peers[i].port() == 0 || peers[..i].contains(&peers[i]) {
+                return Err(Error::from(ErrorKind::InvalidInput));
+            }
+            endpoint.paths[i].cwnd = transport::initial_cwnd_for(PMDCS, peers[i].is_ipv4());
+        }
+        socket.set_read_timeout(Some(Duration::from_millis(25)))?;
+        Ok(Self { socket, peers, started: Instant::now(), endpoint, buffer: vec![0; 65536] })
+    }
+
+    pub fn now(&self) -> u64 { self.started.elapsed().as_millis() as u64 }
+    pub fn endpoint(&self) -> &Endpoint { &self.endpoint }
+    pub fn open(&mut self) -> bool { let now = self.now(); self.endpoint.open(now) }
+    pub fn shutdown(&mut self) -> bool { let now = self.now(); self.endpoint.shutdown(now) }
+    pub fn reset_stream(&mut self, stream: u16) -> bool {
+        let now = self.now();
+        self.endpoint.reset_stream(stream, now)
+    }
+    pub fn pop(&mut self) -> Option<Message> { self.endpoint.pop() }
+
+    pub fn send(&mut self, stream: u16, ppid: u32, unordered: bool, expires: Option<u64>, payload: &[u8]) -> bool {
+        let now = self.now();
+        self.endpoint.send(now, stream, ppid, unordered, expires, payload)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        while let Some(d) = self.endpoint.take_packet() {
+            let n = self.socket.send_to(&d.bytes, self.peers[d.path as usize])?;
+            if n != d.bytes.len() { return Err(Error::from(ErrorKind::WriteZero)); }
+        }
+        Ok(())
+    }
+
+    /// Drive retransmissions and process at most one UDP datagram per call.
+    pub fn poll(&mut self) -> io::Result<()> {
+        let now = self.now();
+        self.endpoint.tick(now);
+        self.flush()?;
+        match self.socket.recv_from(&mut self.buffer) {
+            Ok((n, source)) => {
+                if let Some(index) = self.peers.iter().position(|peer| *peer == source) {
+                    let now = self.now();
+                    self.endpoint.input(&self.buffer[..n], index as u16, now);
+                }
+            }
+            Err(e) => {
+                if e.kind() != ErrorKind::WouldBlock && e.kind() != ErrorKind::TimedOut
+                    && e.kind() != ErrorKind::Interrupted { return Err(e); }
+            }
+        }
+        self.flush()
+    }
+}

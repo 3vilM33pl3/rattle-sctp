@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Only the remote peer uses Linux SCTP. This client opens an ordinary UDP socket.
+#![dialect(Rust)]
+
+use std::io;
+use std::net::{SocketAddr, UdpSocket};
+use sctp_engine::UdpAssociation;
+
+fn main() -> io::Result<()> {
+    let expected = std::env::args().nth(1).unwrap();
+    let host: SocketAddr = "127.0.0.1:9899".parse().unwrap();
+    let socket = UdpSocket::bind("127.0.0.1:0")?;
+    let mut assoc = UdpAssociation::new(socket, vec![host], 29050, 29051, 4)?;
+    assert!(assoc.open());
+    let mut sent = false;
+    let mut received = false;
+    while !assoc.endpoint().finished() {
+        assert!(assoc.now() < 12000, "SCTP timeout in state {}", assoc.endpoint().state());
+        assoc.poll()?;
+        if !sent && assoc.endpoint().established() {
+            assert!(assoc.send(1, 0x01020304, false, None, b"rattle"));
+            sent = true;
+        }
+        if let Some(reply) = assoc.pop() {
+            assert!(!received && reply.payload.as_slice() == expected.as_bytes());
+            received = true;
+            assert!(assoc.shutdown());
+        }
+    }
+    assert!(sent && received && !assoc.endpoint().failed());
+    Ok(())
+}
