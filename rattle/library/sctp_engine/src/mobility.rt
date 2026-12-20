@@ -104,3 +104,28 @@ pub(super) fn cookie_binding(mac: bool, issued: u64, now: u64,
     if sctp_control::accept_cookie(mac,issued,now,60000) { return 1; }
     2
 }
+
+ghost { from native.List use get_elem? as octet };
+
+/// RFC 4895 §§5.1 and 6.3. Bind the wire header to the negotiated
+/// nonzero key ID and HMAC-SHA-256 before requesting a MAC check.
+#[total]
+pub(super) fn auth_header(bytes: &[u8], key: u16) -> bool
+    ensures format {
+        result ≡ true → (40 ≤ length bytes.now) × (0 < key) ×
+           (octet bytes.now 0 ≡ Some 15) ×
+           (octet bytes.now 2 ≡ Some 0) × (octet bytes.now 3 ≡ Some 40) ×
+           (octet bytes.now 4 ≡ Some (key / 256)) × (octet bytes.now 5 ≡ Some (key % 256)) ×
+           (octet bytes.now 6 ≡ Some 0) × (octet bytes.now 7 ≡ Some 3)
+    }
+    ensures recognized {
+        40 ≤ length bytes.now → 0 < key → octet bytes.now 0 ≡ Some 15 →
+        octet bytes.now 2 ≡ Some 0 → octet bytes.now 3 ≡ Some 40 →
+        octet bytes.now 4 ≡ Some (key / 256) → octet bytes.now 5 ≡ Some (key % 256) →
+        octet bytes.now 6 ≡ Some 0 → octet bytes.now 7 ≡ Some 3 → result ≡ true
+    }
+{
+    bytes.len() >= 40 && key != 0 && bytes[0] == 15 && bytes[2] == 0 && bytes[3] == 40
+        && bytes[4] as u16 == key / 256 && bytes[5] as u16 == key % 256
+        && bytes[6] == 0 && bytes[7] == 3
+}

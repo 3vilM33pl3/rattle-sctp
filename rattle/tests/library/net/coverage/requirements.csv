@@ -133,11 +133,11 @@ id,line,keyword,status,scope,implementation,proof,test
 4895/6.2/08,640,MUST,partial,Reject changes to padding after a protected payload,library/sctp_engine/src/auth.rt#verify,,library/sctp_engine/src/auth_tests.rt#reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc
 4895/6.3/01,648,MUST,partial,Reject bare ASCONF-ACK without AUTH,library/sctp_engine/src/auth.rt#verify,,library/sctp_engine/src/auth_tests.rt#reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc
 4895/6.3/02,651,MUST,partial,Require identifier 3 and a valid SHA-256 MAC,library/sctp_engine/src/auth.rt#verify,,library/sctp_engine/src/auth_tests.rt#reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc
-4895/6.3/03,655,MUST,partial,Discard a protected chunk with an unsupported HMAC identifier,library/sctp_engine/src/auth.rt#verify,,library/sctp_engine/src/auth_tests.rt#reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc
+4895/6.3/03,655,MUST,partial,Discard a protected chunk with an unsupported HMAC identifier,library/sctp_engine/src/auth.rt#verify,library/sctp_engine/src/mobility.rt#auth_header:format,library/sctp_engine/src/auth_tests.rt#reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc
 4895/6.3/04,655,SHOULD,unmapped,,,,
 4895/6.3/05,659,MUST,unmapped,,,,
 4895/6.3/06,661,MUST,partial,Reject a different key with the same identifier,library/sctp_engine/src/auth.rt#verify,,library/sctp_engine/src/auth_tests.rt#reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc
-4895/6.3/07,664,MUST,partial,Reject an unknown shared key identifier,library/sctp_engine/src/auth.rt#verify,,library/sctp_engine/src/auth_tests.rt#reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc
+4895/6.3/07,664,MUST,partial,Reject an unknown shared key identifier,library/sctp_engine/src/auth.rt#verify,library/sctp_engine/src/mobility.rt#auth_header:format,library/sctp_engine/src/auth_tests.rt#reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc
 4895/6.3/08,681,MUST,partial,Ignore a forged ADD after the caller recomputes CRC32c,library/sctp_engine/src/auth.rt#verify,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 4895/6.3/09,699,MUST,unmapped,,,,
 4895/6.3/10,706,MUST,unmapped,,,,

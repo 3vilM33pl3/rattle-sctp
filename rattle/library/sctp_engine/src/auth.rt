@@ -159,8 +159,7 @@ impl Auth {
     pub(super) fn verify<'a>(&self, packet: &'a [u8]) -> Option<&'a [u8]> {
         if !self.established || packet.len() < 12 + AUTH_LEN || packet.len() > 65535 { return None; }
         let chunks = &packet[12..];
-        if chunks[0] != AUTH || short(chunks,2) as usize != AUTH_LEN
-            || short(chunks,4) != self.id || short(chunks,6) != SHA256 { return None; }
+        if !super::mobility::auth_header(chunks,self.id) { return None; }
         let c = single(&chunks[AUTH_LEN..])?;
         // §§6.2–6.3 include padding in the MAC but exclude the common header.
         let mut input = chunks.to_vec();
