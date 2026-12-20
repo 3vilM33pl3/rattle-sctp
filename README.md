@@ -5,7 +5,7 @@ Research preview. Not maintained and not accepting contributions.
 > [!WARNING]
 > Rattle is not security audited, so it should not be used for deployment or verification of untrusted or malicious code.
 
-This fork adds experimental [native Linux SCTP sockets](rattle/docs/SCTP.md) and a [user-space SCTP engine in Rattle](rattle/docs/SCTP_ENGINE.md). The guides link selected RFC requirements to contracts, proofs and tests. After [bootstrapping](rattle/docs/SCTP.md#bootstrap-from-scratch), run the [SCTP checks](rattle/tests/library/net/check-sctp.sh).
+This fork adds experimental [native Linux SCTP sockets](rattle/docs/SCTP.md) and a [user-space SCTP engine in Rattle](rattle/docs/SCTP_ENGINE.md). The engine can send multiple fragments of one record before waiting for an acknowledgement. The [proof guide](rattle/docs/SCTP_ENGINE.md#what-the-proofs-cover) explains the two-peer delivery model and its assumptions. The [RFC coverage matrix](rattle/tests/library/net/coverage/requirements.csv) tracks selected implementation, proof and test evidence alongside unmapped rules. After [bootstrapping](rattle/docs/SCTP.md#bootstrap-from-scratch), run the [SCTP checks](rattle/tests/library/net/check-sctp.sh).
 
 Rattle is a Rust-like, dependently-typed language with the following goals:
 

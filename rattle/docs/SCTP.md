@@ -4,7 +4,7 @@ This fork provides experimental SCTP support for x86-64 Linux. Choose the native
 
 * [`library/sctp`](../library/sctp) contains wire-format helpers and associated contracts from [RFC 9260](https://www.rfc-editor.org/rfc/rfc9260). These cover header and chunk parsing, DATA flags, serial-number helpers, and CRC32C packet checksums.
 * [`library/std/src/net/sctp.rt`](../library/std/src/net/sctp.rt) and its `sctp/` modules expose native Linux one-to-one and one-to-many endpoints, record boundaries, notifications, multihoming, and selected socket options from [RFC 6458](https://www.rfc-editor.org/rfc/rfc6458). The SCTP state machine, congestion control, retransmission, and association management remain in the Linux kernel.
-* [`library/sctp_engine`](../library/sctp_engine) runs the association in user space. Use `Endpoint` for packet-by-packet control or `UdpAssociation` for a polled UDP socket. The [engine guide](SCTP_ENGINE.md) covers setup, protocol proofs, progress assumptions and resource limits.
+* [`library/sctp_engine`](../library/sctp_engine) runs the association in user space. Use `Endpoint` for packet-by-packet control or `UdpAssociation` for a polled UDP socket. The sender accepts one record at a time and can retain up to 64 DATA fragments while waiting for cumulative acknowledgement. The [engine guide](SCTP_ENGINE.md) explains the sliding window, the two-peer delivery proof and its assumptions.
 
 The native socket API adapts [3vilM33pl3/rust-sctp at `b81351507`](https://github.com/3vilM33pl3/rust-sctp/commit/b81351507). The native interoperation fixture uses Linux SCTP on both sides. The engine fixture pairs Rattle’s user-space implementation with Linux SCTP peers written in Rust and Go.
 
@@ -33,14 +33,17 @@ Run these tests from `rattle` after bootstrapping.
 
 ```sh
 bazel test --define checked=off //library/sctp:sctp_test
+bazel test --define checked=off //library/sctp_window:sctp_window_test
+bazel test --define checked=off //library/sctp_exchange:sctp_exchange_test
 bazel test --define checked=off //library/sctp_engine:sctp_engine_test
+bazel test --define checked=off //tests/library/net:sctp_engine_udp_test
 bazel test --define checked=off //tests/library/net:sctp_loopback_test
 bazel test --define checked=off //library/std/tests/sctp_options:sctp_options_test
 bazel test --define checked=off //compiler/backend/refinement/linux:linux_test
 bazel test --define checked=off //compiler/backend/refinement/linux/tests:linux_tests_test
 ```
 
-The [engine tests](SCTP_ENGINE.md#run-the-engine) simulate loss and reordering in memory without a Linux SCTP listener. The native loopback tests require Linux SCTP and loopback access. They cover one-to-one and one-to-many associations, IPv4/IPv6, record boundaries, shutdown notifications, multihoming, and selected option behavior. `sctp_options` exercises option layouts and rejects oversized variable-length inputs.
+The [engine tests](SCTP_ENGINE.md#run-the-engine) simulate loss and reordering in memory without a Linux SCTP listener. The [engine UDP test](../tests/library/net/sctp_engine_udp.rt) uses ordinary IPv4 and IPv6 sockets with Rattle at both ends. The native loopback tests require Linux SCTP and loopback access. They cover one-to-one and one-to-many associations, IPv4/IPv6, record boundaries, shutdown notifications, multihoming, and selected option behavior. `sctp_options` exercises option layouts and rejects oversized variable-length inputs.
 
 The unified entry point runs the wire-model checks, Linux request checks, local library builds, and the grouped test targets above.
 
@@ -81,6 +84,15 @@ cd library/sctp && ../../build/cargo/release/antt check --no-cache specs
 This command checks the model in `specs/`. It does not establish correctness of the native socket wrapper or of the Linux kernel.
 
 ## Proof to RFC map
+
+The [machine-readable matrix](../tests/library/net/coverage/requirements.csv) indexes normative keywords in RFCs 3758, 6525, 6951 and 9260. For each mapped occurrence, read the scope before following its implementation, test and optional proof links. A single requirement can span several occurrences. Row counts alone cannot establish conformance.
+
+From `rattle/`, run the offline reference check with Python 3. Supply a baseline commit with `--base` to detect removed entries, downgraded coverage and missing proof links. The checker verifies references. Run the build and tests above to check the proofs and execute the tests.
+
+```sh
+python3 tests/library/net/coverage/check.py
+python3 tests/library/net/coverage/check.py --base origin/main
+```
 
 For association establishment, delivery, retransmission, shutdown and extensions, see the [engine proof map](SCTP_ENGINE.md#what-the-proofs-cover). The table below covers wire helpers and native sockets. Some rows point to runtime tests. These checks cover selected properties and leave overall RFC conformance open.
 
