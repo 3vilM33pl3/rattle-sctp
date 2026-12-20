@@ -2,7 +2,7 @@
 -- RFC 9260 §§1.6, 6.2 and 6.7. next is the TSN immediately following
 -- the cumulative ACK. Bit zero is the slot for next, bit one for next+1.
 from Prim.Native.Nat use bit_or, suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
-from native.Bits use test_bit, zero-test_bit, test_bit-zero, test_bit-div-two, test_bit-bit_or, test_bit-two-pow
+from native.Bits use bit_or-lt-two-pow, two-pow-lt-two-pow, test_bit, zero-test_bit, test_bit-zero, test_bit-div-two, test_bit-bit_or, test_bit-two-pow
 from native.Nat use pow-suc
 from native.Bool use eqb, leb, ltb
 from native.List use take, drop, take-append-drop
@@ -231,3 +231,11 @@ sack_exact mask i bound = grind (row_exact 64 mask 0 (i + 1) omega omega)
 pub rows_end : (mask start : ℕ) → gap_rows 0 mask start ≡ close_gap start 64
 unfolding gap_rows
 rows_end mask start = refl
+
+-- The cumulative TSN is maximal: there is always a real hole at next
+-- after a successful receive, even when the old window was full.
+pub next_missing : (next mask d : ℕ) → mask < 2 ^ 64 → d < 64 →
+    test_bit (wire_credit next mask d).1 0 ≡ false
+next_missing next mask d valid inside =
+    drain_complete 64 (mark mask d)
+        (bit_or-lt-two-pow 64 mask (2 ^ d) valid (two-pow-lt-two-pow d 64 inside))

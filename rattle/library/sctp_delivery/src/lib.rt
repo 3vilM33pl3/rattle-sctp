@@ -5,6 +5,7 @@
 mod tests;
 
 ghost { from native.Bits use test_bit };
+ghost { from native.List use get_elem? as at, set as replace };
 
 /// RFC 9260 §1.6. Keep the subtraction in 32-bit serial space.
 #[total]
@@ -75,6 +76,7 @@ fn advance(expected: u16, unordered: bool) -> u16
 fn credit(next: u32, mask: u64, offset: u32) -> (u32, u64)
     requires { offset < 64 }
     ensures { result ≡ specs.wire_credit next mask offset }
+    ensures maximal { test_bit result.1 0 ≡ false }
 {
     let (count, suffix) = drain(64, mark(mask, offset));
     (next.wrapping_add(count as u32), suffix)
@@ -199,15 +201,52 @@ impl Receiver {
 // The application queue owns the original bytes even after the contiguous
 // ACK has advanced. Only pop or explicit abandonment frees receive credit.
 impl Queue {
-    fn release(&mut self, run: Run) {
-        let Run { stream, ssn, ppid, unordered, payload, .. } = run;
-        let index = stream as usize;
-        if index < self.expected.len() {
-            let expected = self.expected[index];
-            self.expected[index] = advance(expected, unordered);
-            let sequence = if unordered { None } else { Some(ssn) };
-            self.delivered.push(Message { stream, sequence, ppid, unordered, payload });
+    // RFC 9260 §§6.5–6.6. An ordered release consumes exactly its
+    // stream's next SSN. Unordered release preserves every cursor.
+    #[total]
+    fn release(&mut self, position: usize) -> bool
+        ensures progress {
+            (run : _) (prior : ℕ) →
+                at self.old.pending position ≡ Some run → run.begin ≡ true → run.end ≡ true →
+                at self.old.expected run.stream ≡ Some prior → specs.ready prior run.ssn run.unordered ≡ true →
+                result ≡ true
         }
+        ensures deferred { result ≡ false → self.new ≡ self.old }
+        ensures emitted {
+            result ≡ true → (run : _) × (prior : ℕ) ×
+                (at self.old.pending position ≡ Some run)
+                × (run.begin ≡ true) × (run.end ≡ true)
+                × (at self.old.expected run.stream ≡ Some prior)
+                × (specs.ready prior run.ssn run.unordered ≡ true)
+                × (self.new.expected ≡ replace self.old.expected run.stream (specs.advance prior run.unordered))
+                × (self.new.pending ≡ take position self.old.pending ++ drop (position + 1) self.old.pending)
+                × (self.new.delivered ≡ self.old.delivered ++ [ (record {
+                    stream = run.stream;
+                    sequence = cond run.unordered None (Some run.ssn);
+                    ppid = run.ppid;
+                    unordered = run.unordered;
+                    payload = run.payload;
+                }) ])
+        }
+        ensures window { self.new.used ≡ self.old.used }
+    {
+        if position >= self.pending.len() {
+            return false;
+        }
+        let candidate = &self.pending[position];
+        let index = candidate.stream as usize;
+        if !candidate.begin || !candidate.end || index >= self.expected.len() {
+            return false;
+        }
+        let expected = self.expected[index];
+        if !ready(expected, candidate.ssn, candidate.unordered) {
+            return false;
+        }
+        let Run { stream, ssn, ppid, unordered, payload, .. } = self.pending.remove(position);
+        self.expected[index] = advance(expected, unordered);
+        let sequence = if unordered { None } else { Some(ssn) };
+        self.delivered.push(Message { stream, sequence, ppid, unordered, payload });
+        true
     }
 
     // Complete messages blocked by a hole on one stream never delay other streams.
@@ -229,12 +268,15 @@ impl Queue {
             if i >= self.pending.len() {
                 return;
             }
-            let run = self.pending.swap_remove(i);
-            self.release(run);
+            if !self.release(i) {
+                return;
+            }
         }
     }
 
-    fn insert(&mut self, mut run: Run) -> bool {
+    fn insert(&mut self, mut run: Run) -> bool
+        ensures unchanged { result ≡ false → self.new ≡ self.old }
+    {
         let length = run.payload.len();
         if length > 16384 || self.used > 65536 || length > 65536 - self.used as usize {
             return false;
@@ -267,7 +309,17 @@ impl Queue {
         true
     }
 
-    fn pop(&mut self) -> Option<Message> {
+    #[total]
+    fn pop(&mut self) -> Option<Message>
+        ensures head { result ≡ at self.old.delivered 0 }
+        ensures tail { self.new.delivered ≡ drop 1 self.old.delivered }
+        ensures held { self.new.pending ≡ self.old.pending }
+        ensures cursors { self.new.expected ≡ self.old.expected }
+        ensures credit {
+            (message : _) → result ≡ Some message →
+            self.new.used ≡ self.old.used - min 65536 (length message.payload)
+        }
+    {
         if self.delivered.is_empty() {
             return None;
         }
@@ -306,8 +358,9 @@ impl Receiver {
             (specs.slot self.old.mask d < 64)
             × ((self.new.next, self.new.mask) ≡ specs.wire_credit self.old.next self.old.mask d)
         }
+        ensures maximal { result ≡ true → test_bit self.new.mask 0 ≡ false }
         ensures rejected {
-            result ≡ false → (self.new.next ≡ self.old.next) × (self.new.mask ≡ self.old.mask)
+            result ≡ false → self.new ≡ self.old
         }
     {
         let offset = slot(self.mask, distance(self.next, tsn));
@@ -330,21 +383,31 @@ impl Receiver {
     #[total]
     pub fn gaps(&self) -> Vec<(u16, u16)>
         ensures { result ≡ specs.gap_rows 64 self.now.mask 0 }
+        ensures exact { (i : ℕ) → i < 64 → specs.reports (i + 1) result ≡ test_bit self.now.mask i }
     {
         let mut gaps = Vec::new();
         scan(64, self.mask, 0, &mut gaps);
         gaps
     }
 
+    #[total]
     pub fn pop(&mut self) -> Option<Message>
-        ensures { (self.new.next ≡ self.old.next) × (self.new.mask ≡ self.old.mask) }
+        ensures head { result ≡ at self.old.queue.delivered 0 }
+        ensures tail { self.new.queue.delivered ≡ drop 1 self.old.queue.delivered }
+        ensures held { self.new.queue.pending ≡ self.old.queue.pending }
+        ensures cursors { self.new.queue.expected ≡ self.old.queue.expected }
+        ensures ack { (self.new.next ≡ self.old.next) × (self.new.mask ≡ self.old.mask) }
     {
         self.queue.pop()
     }
 
     /// RFC 6525 §5.2.2 E3. The caller checks the Sender's Last Assigned
     /// TSN and completes any deferred reset (E2) before calling this.
-    pub fn reset_stream(&mut self, stream: u16) -> bool {
+    pub fn reset_stream(&mut self, stream: u16) -> bool
+        ensures denied { result ≡ false → self.new ≡ self.old }
+        ensures reset { result ≡ true → self.new.queue.expected ≡ replace self.old.queue.expected stream 0 }
+        ensures ack { (self.new.next ≡ self.old.next) × (self.new.mask ≡ self.old.mask) }
+    {
         let i = stream as usize;
         for run in &self.queue.pending {
             if run.stream == stream {
@@ -419,9 +482,10 @@ impl Queue {
                 return;
             }
             if self.pending[position].begin && self.pending[position].end {
-                let run = self.pending.swap_remove(position);
-                self.expected[index] = run.ssn;
-                self.release(run);
+                self.expected[index] = self.pending[position].ssn;
+                if !self.release(position) {
+                    return;
+                }
             } else {
                 self.discard(position);
             }
