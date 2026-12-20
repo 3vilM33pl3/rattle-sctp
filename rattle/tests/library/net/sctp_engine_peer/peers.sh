@@ -36,5 +36,5 @@ for name in rust-sctp go-sctp; do
         wait "$peer"
         trap - EXIT
 PEER
-    echo "$name passed stream 1, PPID 0x01020304, reply and EOF"
+    echo "$name passed stream 1, PPID 0x01020304, 16 KiB loss recovery, reply and EOF"
 done

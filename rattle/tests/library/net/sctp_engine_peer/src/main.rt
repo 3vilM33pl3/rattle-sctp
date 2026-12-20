@@ -1,32 +1,69 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Only the remote peer uses Linux SCTP. This client opens an ordinary UDP socket.
+//! Only the remote peer uses Linux SCTP. Deliberately lose the first
+//! fragment of the second message and check its eventual replay.
 #![dialect(Rust)]
 
-use std::io;
-use std::net::{SocketAddr, UdpSocket};
-use sctp_engine::UdpAssociation;
+use std::io::{self,ErrorKind};
+use std::net::{SocketAddr,UdpSocket};
+use std::time::{Duration,Instant};
+use sctp_engine::Endpoint;
 
 fn main() -> io::Result<()> {
     let expected = std::env::args().nth(1).unwrap();
     let host: SocketAddr = "127.0.0.1:9899".parse().unwrap();
     let socket = UdpSocket::bind("127.0.0.1:0")?;
-    let mut assoc = UdpAssociation::new(socket, vec![host], 29050, 29051, 4)?;
-    assert!(assoc.open());
-    let mut sent = false;
+    socket.set_read_timeout(Some(Duration::from_millis(20)))?;
+    let mut assoc = Endpoint::new(29050,29051,4,1)?;
+    let start = Instant::now();
+    assert!(assoc.open(0));
+    let mut sent = 0;
     let mut received = false;
-    while !assoc.endpoint().finished() {
-        assert!(assoc.now() < 12000, "SCTP timeout in state {}", assoc.endpoint().state());
-        assoc.poll()?;
-        if !sent && assoc.endpoint().established() {
-            assert!(assoc.send(1, 0x01020304, false, None, b"rattle"));
-            sent = true;
+    let mut lost: Option<Vec<u8>> = None;
+    let mut repaired = false;
+    let mut buffer = vec![0;65536];
+    let mut payload = Vec::new();
+    for i in 0..16384 { payload.push((i%251) as u8); }
+    loop {
+        let now = start.elapsed().as_millis() as u64;
+        assert!(now < 12000, "SCTP timeout in state {}", assoc.state());
+        assoc.tick(now);
+        if assoc.established() && !assoc.busy() && sent < 2 {
+            if sent == 0 {
+                assert!(assoc.send(now,1,0x01020304,false,None,b"rattle"));
+            } else {
+                assert!(assoc.send(now,1,0x01020304,false,None,&payload));
+                assert!(assoc.unconfirmed_chunks() >= 4);
+            }
+            sent += 1;
+        }
+        while let Some(d) = assoc.take_packet() {
+            if sent == 2 && d.bytes[12] == 0 {
+                if let Some(original) = &lost {
+                    if d.bytes[16..20] == original[16..20] {
+                        assert!(d.bytes == *original);
+                        repaired = true;
+                    }
+                } else {
+                    lost = Some(d.bytes);
+                    continue;
+                }
+            }
+            assert_eq!(socket.send_to(&d.bytes,host)?,d.bytes.len());
+        }
+        if assoc.finished() { break; }
+        match socket.recv_from(&mut buffer) {
+            Ok((n,source)) => if source == host {
+                assoc.input(&buffer[..n],0,start.elapsed().as_millis() as u64);
+            },
+            Err(e) => if e.kind() != ErrorKind::WouldBlock && e.kind() != ErrorKind::TimedOut
+                && e.kind() != ErrorKind::Interrupted { return Err(e); }
         }
         if let Some(reply) = assoc.pop() {
             assert!(!received && reply.payload.as_slice() == expected.as_bytes());
             received = true;
-            assert!(assoc.shutdown());
+            assert!(assoc.shutdown(start.elapsed().as_millis() as u64));
         }
     }
-    assert!(sent && received && !assoc.endpoint().failed());
+    assert!(sent == 2 && received && repaired && !assoc.failed());
     Ok(())
 }

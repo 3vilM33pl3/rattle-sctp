@@ -29,7 +29,7 @@ func main() {
 	defer conn.Close()
 	check(conn.SetDeadline(time.Now().Add(10 * time.Second)))
 	check(conn.SetRecvRcvInfo(true))
-	buf := make([]byte, 64)
+	buf := make([]byte, 16384)
 	n, _, flags, _, info, err := conn.ReadFromSCTP(buf)
 	check(err)
 	if flags&syscall.MSG_EOR == 0 || flags&net.SCTPMsgNotification != 0 || string(buf[:n]) != "rattle" {
@@ -39,12 +39,23 @@ func main() {
 	if info == nil || info.Stream != 1 || info.PPID != binary.NativeEndian.Uint32([]byte{1, 2, 3, 4}) {
 		panic(fmt.Sprintf("unexpected SCTP_RCVINFO %+v", info))
 	}
+	n, _, flags, _, info, err = conn.ReadFromSCTP(buf)
+	check(err)
+	if n != len(buf) || flags&syscall.MSG_EOR == 0 || flags&net.SCTPMsgNotification != 0 ||
+		info == nil || info.Stream != 1 || info.PPID != binary.NativeEndian.Uint32([]byte{1, 2, 3, 4}) {
+		panic(fmt.Sprintf("invalid second record size %d, flags %#x, metadata %+v", n, flags, info))
+	}
+	for i, b := range buf {
+		if b != byte(i%251) {
+			panic(fmt.Sprintf("bad byte at %d", i))
+		}
+	}
 	n, err = conn.Write([]byte("go-sctp"))
 	check(err)
 	if n != len("go-sctp") {
 		panic(io.ErrShortWrite)
 	}
 	if n, err := conn.Read(buf); n != 0 || err != io.EOF {
-		panic(fmt.Sprintf("expected EOF after one record, got %d, %v", n, err))
+		panic(fmt.Sprintf("expected EOF after two records, got %d, %v", n, err))
 	}
 }
