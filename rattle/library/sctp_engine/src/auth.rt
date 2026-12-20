@@ -1,2 +1,179 @@
 // SPDX-License-Identifier: Apache-2.0
-//! RFC 4895 SCTP-AUTH for authenticated address reconfiguration.
+//! RFC 4895 wire format for RFC 5061. This profile requires a provisioned
+//! endpoint pair key and SHA-256. It does not implement the SHA-1 fallback
+//! required for general-purpose SCTP-AUTH or authenticate other chunk types.
+
+use super::cookie;
+use super::packet::{put16, short};
+
+const RANDOM: u16 = 0x8002;
+const CHUNKS: u16 = 0x8003;
+const HMAC_ALGO: u16 = 0x8004;
+const SHA256: u16 = 3;
+const AUTH: u8 = 15;
+const ASCONF: u8 = 193;
+const ASCONF_ACK: u8 = 128;
+const AUTH_LEN: usize = 40;
+
+fn parameter(out: &mut Vec<u8>, kind: u16, value: &[u8]) {
+    put16(out, kind);
+    put16(out, (4 + value.len()) as u16);
+    out.extend_from_slice(value);
+}
+
+/// Preserve the original parameter values in the order required by §6.1,
+/// independent of INIT ordering. Never put a secret in this public vector.
+pub(super) struct Params {
+    random: Vec<u8>,
+    chunks: Vec<u8>,
+    algorithms: Vec<u8>,
+}
+
+impl Params {
+    pub(super) fn new() -> Self {
+        Self { random: Vec::new(), chunks: Vec::new(), algorithms: Vec::new() }
+    }
+
+    pub(super) fn read(&mut self, kind: u16, value: &[u8]) -> Option<()> {
+        let field = match kind {
+            RANDOM if value.len() == 32 => &mut self.random,
+            CHUNKS if value.len() <= 256 => &mut self.chunks,
+            HMAC_ALGO if !value.is_empty() && value.len() % 2 == 0 && value.len() <= 65530 =>
+                &mut self.algorithms,
+            _ => return None,
+        };
+        if !field.is_empty() { return None; }
+        parameter(field, kind, value);
+        Some(())
+    }
+
+    pub(super) fn finish(self) -> Option<Vec<u8>> {
+        if self.random.is_empty() && self.chunks.is_empty() && self.algorithms.is_empty() {
+            return Some(Vec::new());
+        }
+        if self.random.is_empty() || self.algorithms.is_empty() { return None; }
+        // Other legitimate offers (e.g. a SHA-1-only peer) can still use
+        // the base association. Bound the vector carried by a state cookie.
+        let mut vector = self.random;
+        vector.extend_from_slice(&self.chunks);
+        vector.extend_from_slice(&self.algorithms);
+        if !supported(&vector) { return Some(Vec::new()); }
+        Some(vector)
+    }
+}
+
+// The vector is unpadded. On the wire each INIT TLV starts on a word boundary.
+pub(super) fn append(out: &mut Vec<u8>, vector: &[u8]) {
+    let mut i = 0;
+    while i < vector.len() {
+        let n = short(vector, i+2) as usize;
+        out.extend_from_slice(&vector[i..i+n]);
+        while out.len() % 4 != 0 { out.push(0); }
+        i += n;
+    }
+}
+
+fn supported(v: &[u8]) -> bool {
+    if v.len() < 48 || v.len() > 512 || short(v,0) != RANDOM || short(v,2) != 36
+        || short(v,36) != CHUNKS { return false; }
+    let size = short(v,38) as usize;
+    if size < 6 || size > 260 || 36 + size + 6 > v.len() { return false; }
+    let chunks = &v[40..36+size];
+    if !chunks.contains(&ASCONF) || !chunks.contains(&ASCONF_ACK) { return false; }
+    for &kind in chunks {
+        match kind {
+            // RFC 4895 §3.2 ignores prohibited kinds in a received list.
+            1 | 2 | 14 | AUTH | ASCONF | ASCONF_ACK => {}
+            _ => return false,
+        }
+    }
+    let h = &v[36+size..];
+    if short(h,0) != HMAC_ALGO || short(h,2) as usize != h.len() || h.len() % 2 != 0 {
+        return false;
+    }
+    for id in h[4..].chunks_exact(2) {
+        if short(id,0) == SHA256 { return true; }
+    }
+    false
+}
+
+pub(super) struct Auth {
+    id: u16,
+    local: Vec<u8>,
+    key: Vec<u8>,
+    established: bool,
+}
+
+impl Auth {
+    pub(super) fn new() -> Self {
+        Self { id: 0, local: Vec::new(), key: Vec::new(), established: false }
+    }
+
+    pub(super) fn configure(&mut self, id: u16, key: &[u8], random: [u8; 32]) -> bool {
+        if self.id != 0 || id == 0 || key.is_empty() { return false; }
+        self.id = id;
+        self.key.extend_from_slice(key);
+        parameter(&mut self.local, RANDOM, &random);
+        parameter(&mut self.local, CHUNKS, &[ASCONF, ASCONF_ACK]);
+        parameter(&mut self.local, HMAC_ALGO, &SHA256.to_be_bytes());
+        true
+    }
+
+    pub(super) fn offer(&self) -> Vec<u8> { self.local.clone() }
+
+    pub(super) fn compatible(&self, peer: &[u8]) -> bool {
+        self.id != 0 && supported(peer)
+    }
+
+    pub(super) fn establish(&mut self, peer: &[u8]) -> bool {
+        if self.established || !self.compatible(peer) { return false; }
+        // §6.1 compares unsigned network-order integers. Both vectors
+        // begin with 0x80, so a longer vector always has the larger value.
+        if self.local.len() < peer.len() || (self.local.len() == peer.len() && &self.local[..] < peer) {
+            self.key.extend_from_slice(&self.local);
+            self.key.extend_from_slice(peer);
+        } else {
+            self.key.extend_from_slice(peer);
+            self.key.extend_from_slice(&self.local);
+        }
+        self.established = true;
+        true
+    }
+
+    pub(super) fn wrap(&self, chunk: &[u8]) -> Option<Vec<u8>> {
+        if !self.established || chunk.len() > 65535 - 12 - AUTH_LEN { return None; }
+        single(chunk)?;
+        let mut out = vec![AUTH, 0];
+        put16(&mut out, AUTH_LEN as u16);
+        put16(&mut out, self.id);
+        put16(&mut out, SHA256);
+        out.extend_from_slice(&[0; 32]);
+        out.extend_from_slice(chunk);
+        let tag = cookie::mac(&self.key, &out);
+        out[8..AUTH_LEN].copy_from_slice(&tag);
+        Some(out)
+    }
+
+    /// Caller validates ports, tag and CRC. Only accept AUTH first followed
+    /// by exactly one protected chunk, returning its unpadded declared bytes.
+    pub(super) fn verify<'a>(&self, packet: &'a [u8]) -> Option<&'a [u8]> {
+        if !self.established || packet.len() < 12 + AUTH_LEN || packet.len() > 65535 { return None; }
+        let chunks = &packet[12..];
+        if chunks[0] != AUTH || short(chunks,2) as usize != AUTH_LEN
+            || short(chunks,4) != self.id || short(chunks,6) != SHA256 { return None; }
+        let c = single(&chunks[AUTH_LEN..])?;
+        // §§6.2–6.3 include padding in the MAC but exclude the common header.
+        let mut input = chunks.to_vec();
+        input[8..AUTH_LEN].copy_from_slice(&[0; 32]);
+        if !cookie::authentic(&self.key, &input, &chunks[8..AUTH_LEN]) { return None; }
+        Some(c)
+    }
+}
+
+fn single(bytes: &[u8]) -> Option<&[u8]> {
+    let c = sctp::parse_chunk(bytes)?;
+    if (c.kind != ASCONF && c.kind != ASCONF_ACK) || c.extent != bytes.len() || c.declared < 8 {
+        return None;
+    }
+    Some(&bytes[..c.declared as usize])
+}
