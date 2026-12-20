@@ -1,4 +1,4 @@
-use super::{next_tsn, padded_length, tsn_before, unknown_chunk_action};
+use super::{next_tsn, padded_length, parse_chunk, parse_data, parse_header, tsn_before, unknown_chunk_action};
 
 #[test]
 fn serial_space_boundaries() {
@@ -26,4 +26,65 @@ fn unknown_chunk_actions() {
     assert_eq!(unknown_chunk_action(0x40), (false, true));
     assert_eq!(unknown_chunk_action(0x80), (true, false));
     assert_eq!(unknown_chunk_action(0xff), (true, true));
+}
+
+// The single-byte payload and its three padding bytes are covered by
+// the Castagnoli CRC from Go hash/crc32, stored low byte first.
+const PACKET: [u8; 32] = [
+    0x13, 0x88, 0x13, 0x89, 0x12, 0x34, 0x56, 0x78, 0xcb, 0x93, 0x78, 0x57,
+    0, 3, 0, 17, 0xff, 0xff, 0xff, 0xfe, 0, 2, 0, 7, 0, 0, 0, 51, 0xab, 0, 0, 0,
+];
+
+#[test]
+fn common_header_fields() {
+    let header = parse_header(&PACKET).unwrap();
+    assert_eq!(header.source_port, 5000);
+    assert_eq!(header.destination_port, 5001);
+    assert_eq!(header.verification_tag, 0x12345678);
+    assert_eq!(header.checksum, 0x577893cb);
+}
+
+#[test]
+fn invalid_headers() {
+    assert!(parse_header(&PACKET[..11]).is_none());
+    assert!(parse_header(&[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]).is_none());
+    assert!(parse_header(&[0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).is_none());
+}
+
+#[test]
+fn chunk_prefix_and_padding() {
+    let chunk = parse_chunk(&[0x81, 2, 0, 5, 9, 1, 2, 3, 11, 0, 0, 4]).unwrap();
+    assert_eq!(chunk.kind, 0x81);
+    assert_eq!(chunk.flags, 2);
+    assert_eq!(chunk.declared, 5);
+    assert_eq!(chunk.extent, 8);
+    assert_eq!(parse_chunk(&[11, 0, 0, 4]).unwrap().extent, 4);
+    assert!(parse_chunk(&[11, 0, 0]).is_none());
+    assert!(parse_chunk(&[11, 0, 0, 0]).is_none());
+    assert!(parse_chunk(&[11, 0, 0, 3]).is_none());
+    assert!(parse_chunk(&[11, 0, 0, 5, 9, 0, 0]).is_none());
+    assert!(parse_chunk(&[11, 0, 0xff, 0xff]).is_none());
+}
+
+#[test]
+fn data_fields_and_payload_length() {
+    let data = parse_data(&PACKET[12..]).unwrap();
+    assert_eq!(data.flags, 3);
+    assert_eq!(data.tsn, 0xfffffffe);
+    assert_eq!(data.stream, 2);
+    assert_eq!(data.sequence, 7);
+    assert_eq!(data.ppid, [0, 0, 0, 51]);
+    assert_eq!(data.payload_len, 1);
+    assert_eq!(data.extent, 20);
+}
+
+#[test]
+fn data_rejects_wrong_type_empty_payload_and_missing_padding() {
+    let mut packet = PACKET;
+    packet[12] = 1;
+    assert!(parse_data(&packet[12..]).is_none());
+    packet[12] = 0;
+    packet[15] = 16;
+    assert!(parse_data(&packet[12..]).is_none());
+    assert!(parse_data(&PACKET[12..31]).is_none());
 }

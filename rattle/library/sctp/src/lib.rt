@@ -42,3 +42,158 @@ pub fn unknown_chunk_action(kind: u8) -> (bool, bool)
 {
     (kind >= 128, kind % 128 >= 64)
 }
+
+#[total]
+fn octet(bytes: &[u8], at: usize) -> u8
+    requires { at < length bytes.now }
+    ensures { result ≡ specs.octet bytes.now at }
+{
+    bytes[at]
+}
+
+#[total]
+fn be16(bytes: &[u8], at: usize) -> u16
+    requires { at + 2 ≤ length bytes.now }
+    ensures { result ≡ specs.be16 bytes.now at }
+{
+    octet(bytes, at) as u16 * 256 + octet(bytes, at + 1) as u16
+}
+
+#[total]
+fn be32(bytes: &[u8], at: usize) -> u32
+    requires { at + 4 ≤ length bytes.now }
+    ensures { result ≡ specs.be32 bytes.now at }
+{
+    be16(bytes, at) as u32 * 65536 + be16(bytes, at + 2) as u32
+}
+
+#[total]
+fn stored_crc(bytes: &[u8]) -> u32
+    requires { 12 ≤ length bytes.now }
+    ensures { result ≡ specs.stored_crc bytes.now }
+{
+    u32::from_le_bytes([octet(bytes, 8), octet(bytes, 9), octet(bytes, 10), octet(bytes, 11)])
+}
+
+#[derive(Drop)]
+pub struct Header {
+    pub source_port: u16,
+    pub destination_port: u16,
+    pub verification_tag: u32,
+    pub checksum: u32,
+}
+
+/// RFC 9260 §3.1. Reject a short header or either reserved port.
+/// The tag and checksum are returned as received, without validation.
+#[total]
+pub fn parse_header(bytes: &[u8]) -> Option<Header>
+    ensures {
+        result ≡ cond (specs.has_header bytes.now)
+            (Some (record {
+                source_port = specs.be16 bytes.now 0;
+                destination_port = specs.be16 bytes.now 2;
+                verification_tag = specs.be32 bytes.now 4;
+                checksum = specs.stored_crc bytes.now;
+            })) None
+    }
+{
+    if bytes.len() < 12 {
+        return None;
+    }
+    let source_port = be16(bytes, 0);
+    let destination_port = be16(bytes, 2);
+    if source_port == 0 || destination_port == 0 {
+        return None;
+    }
+    Some(Header {
+        source_port,
+        destination_port,
+        verification_tag: be32(bytes, 4),
+        checksum: stored_crc(bytes),
+    })
+}
+
+#[derive(Drop)]
+pub struct Chunk {
+    pub kind: u8,
+    pub flags: u8,
+    pub declared: u16,
+    pub extent: usize,
+}
+
+/// RFC 9260 §3.2. Parse one chunk prefix including its padding, ignoring
+/// the values of padding bytes. Advance by extent to read the next chunk.
+#[total]
+pub fn parse_chunk(bytes: &[u8]) -> Option<Chunk>
+    ensures {
+        result ≡ cond (specs.has_chunk bytes.now)
+            (Some (record {
+                kind = specs.octet bytes.now 0;
+                flags = specs.octet bytes.now 1;
+                declared = specs.be16 bytes.now 2;
+                extent = specs.padded (specs.be16 bytes.now 2);
+            })) None
+    }
+    ensures bounds {
+        (c : _) → result ≡ Some c →
+            (4 ≤ c.declared) × (c.declared ≤ c.extent) × (c.extent ≤ length bytes.now)
+    }
+{
+    if bytes.len() < 4 {
+        return None;
+    }
+    let declared = be16(bytes, 2);
+    let extent = padded_length(declared);
+    if declared < 4 || bytes.len() < extent {
+        return None;
+    }
+    Some(Chunk { kind: octet(bytes, 0), flags: octet(bytes, 1), declared, extent })
+}
+
+#[derive(Drop)]
+pub struct Data {
+    pub flags: u8,
+    pub tsn: u32,
+    pub stream: u16,
+    pub sequence: u16,
+    pub ppid: [u8; 4],
+    pub payload_len: usize,
+    pub extent: usize,
+}
+
+/// RFC 9260 §3.3.1. User data starts at offset 16. Keep the PPID opaque
+/// for the upper layer. Ignore sequence for unordered fragments (U = 1).
+#[total]
+pub fn parse_data(bytes: &[u8]) -> Option<Data>
+    ensures {
+        result ≡ cond (specs.has_data bytes.now)
+            (Some (record {
+                flags = specs.octet bytes.now 1;
+                tsn = specs.be32 bytes.now 4;
+                stream = specs.be16 bytes.now 8;
+                sequence = specs.be16 bytes.now 10;
+                ppid = [ specs.octet bytes.now 12, specs.octet bytes.now 13,
+                         specs.octet bytes.now 14, specs.octet bytes.now 15 ];
+                payload_len = specs.be16 bytes.now 2 - 16;
+                extent = specs.padded (specs.be16 bytes.now 2);
+            })) None
+    }
+    ensures bounds {
+        (d : _) → result ≡ Some d →
+            (0 < d.payload_len) × (16 + d.payload_len ≤ d.extent) × (d.extent ≤ length bytes.now)
+    }
+{
+    let Some(chunk) = parse_chunk(bytes) else { return None };
+    if chunk.kind != 0 || chunk.declared <= 16 {
+        return None;
+    }
+    Some(Data {
+        flags: chunk.flags,
+        tsn: be32(bytes, 4),
+        stream: be16(bytes, 8),
+        sequence: be16(bytes, 10),
+        ppid: [octet(bytes, 12), octet(bytes, 13), octet(bytes, 14), octet(bytes, 15)],
+        payload_len: chunk.declared as usize - 16,
+        extent: chunk.extent,
+    })
+}

@@ -1,5 +1,7 @@
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
-from native.Bool use leb, ltb
+from native.Bool use eqb, leb, ltb
+from native.List use get_or, length
+from std.List use List
 from std.Bool use Bool, ◌&&◌
 
 -- RFC 9260 §1.6, following RFC 1982 §3.2. A distance of exactly half
@@ -17,3 +19,27 @@ padded n = (n + 3) / 4 * 4
 
 abbrev pub fits : ℕ → ℕ → Bool
 fits n available = leb 4 n && leb (padded n) available
+
+-- Big-endian protocol fields. The default is immaterial to a read whose
+-- bound has been established, and makes rejection total on short inputs.
+abbrev pub octet : List ℕ → ℕ → ℕ
+octet xs i = get_or xs i 0
+
+abbrev pub be16 : List ℕ → ℕ → ℕ
+be16 xs i = octet xs i * 256 + octet xs (i + 1)
+
+abbrev pub be32 : List ℕ → ℕ → ℕ
+be32 xs i = be16 xs i * 65536 + be16 xs (i + 2)
+
+-- RFC 9260 Appendix A maps the reflected CRC's low byte to offset 8.
+abbrev pub stored_crc : List ℕ → ℕ
+stored_crc xs = octet xs 8 + octet xs 9 * 256 + octet xs 10 * 65536 + octet xs 11 * 16777216
+
+abbrev pub has_header : List ℕ → Bool
+has_header xs = leb 12 (length xs) && ltb 0 (be16 xs 0) && ltb 0 (be16 xs 2)
+
+abbrev pub has_chunk : List ℕ → Bool
+has_chunk xs = leb 4 (length xs) && fits (be16 xs 2) (length xs)
+
+abbrev pub has_data : List ℕ → Bool
+has_data xs = has_chunk xs && eqb (octet xs 0) 0 && ltb 16 (be16 xs 2)
