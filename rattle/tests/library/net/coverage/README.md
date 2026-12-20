@@ -16,7 +16,7 @@ The inventory starts at the first numbered body section, omits the terminology l
 
 ## Reproduce the checks
 
-From this directory, using Python 3.10 or later and the standard library, run the following commands.
+From this directory, using Python 3.9 or later and the standard library, run the following commands.
 
 ```sh
 python3 check.py
@@ -36,4 +36,4 @@ done
 python3 check.py --sources "$dir"
 ```
 
-[CI](../../../../../.github/workflows/sctp-coverage.yml) runs the reference checks and checks the eight AnTT specification libraries without a proof cache. To verify the executable Rattle contracts and run the packet tests, use [check-sctp.sh](../check-sctp.sh) after [bootstrap](../../../../docs/SCTP.md#bootstrap-from-scratch).
+[CI](../../../../../.github/workflows/sctp-coverage.yml) runs the reference checks and checks the SCTP AnTT specification libraries without a proof cache. To verify the executable Rattle contracts and run the packet tests, use [check-sctp.sh](../check-sctp.sh) after [bootstrap](../../../../docs/SCTP.md#bootstrap-from-scratch).

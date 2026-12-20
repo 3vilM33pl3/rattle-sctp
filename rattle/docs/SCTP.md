@@ -44,6 +44,7 @@ Run these tests from `rattle` after bootstrapping.
 bazel test --define checked=off //library/sctp:sctp_test
 bazel test --define checked=off //library/sctp_window:sctp_window_test
 bazel test --define checked=off //library/sctp_exchange:sctp_exchange_test
+bazel test --define checked=off //library/sctp_path:sctp_path_test
 bazel test --define checked=off //library/sctp_engine:sctp_engine_test
 bazel test --define checked=off //tests/library/net:sctp_engine_udp_test
 bazel test --define checked=off //tests/library/net:sctp_loopback_test
@@ -54,7 +55,7 @@ bazel test --define checked=off //compiler/backend/refinement/linux/tests:linux_
 
 The [engine tests](SCTP_ENGINE.md#run-the-engine) simulate loss and reordering in memory without a Linux SCTP listener. The [engine UDP test](../tests/library/net/sctp_engine_udp.rt) uses ordinary IPv4 and IPv6 sockets with Rattle at both ends. The native loopback tests require Linux SCTP and loopback access. They cover one-to-one and one-to-many associations, IPv4/IPv6, record boundaries, shutdown notifications, multihoming, and selected option behavior. `sctp_options` exercises option layouts and rejects oversized variable-length inputs.
 
-The unified entry point requires Python 3.9 or newer for the [RFC matrix check](#proof-to-rfc-map). It also rechecks the eight SCTP specifications and the Linux request rules without the AnTT cache, builds the local libraries and runs the grouped test targets.
+The unified entry point requires Python 3.9 or newer for the [RFC matrix check](#proof-to-rfc-map). It also rechecks the SCTP specifications and the Linux request rules without the AnTT cache, builds the local libraries and runs the grouped test targets.
 
 ```sh
 tests/library/net/check-sctp.sh
@@ -84,12 +85,12 @@ tests/library/net/sctp_udp/run.sh
 
 This fixture requires a new Linux user and network namespace. The script brings up loopback and configures Linux's SCTP UDP listener inside that namespace. The namespace prevents it from changing the host's listener. It observes both IPv4 and IPv6 UDP-encapsulated DATA and rejects a native, unencapsulated fallback.
 
-To check just the wire, window, two-peer and engine models, run the following from `rattle/` after bootstrapping.
+To check the wire, window, two-peer, path and engine models, run the following from `rattle/` after bootstrapping.
 
 ```sh
 (
     set -e
-    for crate in sctp sctp_window sctp_exchange sctp_engine; do
+    for crate in sctp sctp_window sctp_exchange sctp_path sctp_engine; do
         (cd "library/$crate" && ../../build/cargo/release/antt check --no-cache specs)
     done
 )
@@ -108,7 +109,7 @@ python3 tests/library/net/coverage/check.py
 python3 tests/library/net/coverage/check.py --base origin/main
 ```
 
-For association establishment, delivery, retransmission, shutdown and extensions, see the [engine proof map](SCTP_ENGINE.md#what-the-proofs-cover). The table below covers wire helpers and native sockets. Some rows point to runtime tests. These checks cover selected properties and leave overall RFC conformance open.
+For association establishment, delivery, path verification, retransmission, shutdown and extensions, see the [engine proof map](SCTP_ENGINE.md#what-the-proofs-cover). The table below covers wire helpers and native sockets. Some rows point to runtime tests. These checks cover selected properties and leave overall RFC conformance open.
 
 | RFC section | Rattle source | Model or proof pointer |
 |---|---|---|
