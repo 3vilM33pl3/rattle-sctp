@@ -684,3 +684,29 @@ fn heartbeat_exhaustion_and_disabled_idle_monitoring() {
     assert!(a.finished() && !a.heartbeat(1,now));
     assert!(!a.send(now,0,7,false,None,b"closed"));
 }
+
+#[test]
+fn timed_record_requires_immediate_transmission() {
+    let (mut a,mut b) = connected();
+    assert!(a.set_path_limit(0,0) && a.set_path_limit(1,0));
+    assert!(a.heartbeat(0,5) && a.heartbeat(1,5));
+    a.take_packet().unwrap();
+    a.take_packet().unwrap();
+    a.tick(1005);
+    assert!(!a.path_active(0) && !a.path_active(1));
+    assert!(!a.send(1006,1,7,false,Some(1007),b"expired"));
+    assert!(!a.busy() && a.heartbeat(0,1008));
+    deliver(&mut a,&mut b,1009);
+    deliver(&mut b,&mut a,1010);
+    assert!(a.take_packet().is_none() && a.path_active(0));
+    // A full output queue poses the same constraint (RFC 3758 §3.5).
+    let ping = packet(200,100,11,&chunk(4,0,&[0,1,0,5,7]));
+    for _ in 0..64 { a.input(&ping,0,1011); }
+    assert_eq!(a.outbox.len(),64);
+    assert!(!a.send(1012,1,7,false,Some(1013),b"expired"));
+    for _ in 0..64 { assert_eq!(a.take_packet().unwrap().bytes[12],5); }
+    assert!(a.send(1014,1,7,false,Some(1020),b"fresh"));
+    deliver(&mut a,&mut b,1015);
+    let record = b.pop().unwrap();
+    assert!(record.sequence == Some(0) && record.payload.as_slice() == b"fresh");
+}

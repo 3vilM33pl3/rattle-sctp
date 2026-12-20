@@ -80,6 +80,9 @@ impl Endpoint {
             return false;
         }
         if let Some(end) = expires {
+            // A timed record needs a TSN immediately for FORWARD TSN.
+            // Do not leave unassigned bytes queued past their deadline.
+            if !self.path_active(self.path) || self.outbox.len() >= 64 { return false; }
             if !sctp_control::can_time(self.supports_timed(), unordered, bytes.len(), self.rwnd, now, end) {
                 return false;
             }
