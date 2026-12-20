@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Bounded receive side for classic SCTP DATA. See RFC 9260 §§6.2 and 6.5–6.9.
 
+#[cfg(test)]
+mod tests;
+
 ghost { from native.Bits use test_bit };
 
 /// RFC 9260 §1.6. Keep the subtraction in 32-bit serial space.
@@ -362,6 +365,109 @@ impl Receiver {
             return false;
         }
         self.queue.expected[i] = 0;
+        true
+    }
+}
+
+/// RFC 3758 §3.6. Drop lost fragments made unrecoverable by the skip.
+/// A middle or end fragment needs the TSN to its left, a beginning or
+/// middle fragment needs the one to its right.
+#[total]
+fn abandoned(run: &Run, cumulative: u32) -> bool
+    ensures {
+        result ≡ ((not run.now.begin && ltb (specs.distance ((run.now.first + 4294967295) % 2 ^ 32) cumulative) (2 ^ 31))
+            || (not run.now.end && ltb (specs.distance ((run.now.last + 1) % 2 ^ 32) cumulative) (2 ^ 31)))
+    }
+{
+    (!run.begin && distance(run.first.wrapping_sub(1), cumulative) < 0x80000000)
+        || (!run.end && distance(run.last.wrapping_add(1), cumulative) < 0x80000000)
+}
+
+impl Queue {
+    fn discard(&mut self, i: usize) {
+        if i < self.pending.len() {
+            let run = self.pending.swap_remove(i);
+            self.used = self.used.saturating_sub(run.payload.len().min(65536) as u32);
+        }
+    }
+
+    // RFC 3758 §3.6. Offer complete stranded messages in SSN order, then
+    // continue at the first SSN after the abandoned range.
+    fn forward(&mut self, cumulative: u32, stream: u16, ssn: u16) {
+        let index = stream as usize;
+        let mut i = 0;
+        while i < self.pending.len() {
+            if abandoned(&self.pending[i], cumulative) {
+                self.discard(i);
+            } else {
+                i += 1;
+            }
+        }
+        if index >= self.expected.len() {
+            return;
+        }
+        let expected = self.expected[index];
+        let skip = ssn.wrapping_sub(expected);
+        if skip >= 32768 {
+            return;
+        }
+        loop {
+            let mut best = None;
+            let mut lowest = 65535u16;
+            let mut j = 0;
+            while j < self.pending.len() {
+                let run = &self.pending[j];
+                let delta = run.ssn.wrapping_sub(expected);
+                if !run.unordered && run.stream == stream && delta <= skip && delta < lowest {
+                    best = Some(j);
+                    lowest = delta;
+                }
+                j += 1;
+            }
+            let Some(position) = best else { break };
+            if position >= self.pending.len() || index >= self.expected.len() {
+                return;
+            }
+            if self.pending[position].begin && self.pending[position].end {
+                let run = self.pending.swap_remove(position);
+                self.expected[index] = run.ssn;
+                self.release(run);
+            } else {
+                self.discard(position);
+            }
+        }
+        if index < self.expected.len() {
+            self.expected[index] = ssn.wrapping_add(1);
+            self.flush(stream);
+        }
+    }
+}
+
+impl Receiver {
+    /// RFC 3758 §3.6. Only for a negotiated FORWARD TSN carrying one
+    /// ordered stream. A stale or ambiguous skip leaves all state unchanged.
+    pub fn forward(&mut self, tsn: u32, stream: u16, ssn: u16) -> bool
+        ensures valid {
+            let skip = specs.forward_amount self.old.next tsn in
+            result ≡ (ltb stream (min 65535 (length self.old.queue.expected))
+                && ltb 0 skip && ltb skip (2 ^ 31))
+        }
+        ensures credited {
+            result ≡ true → (self.new.next, self.new.mask)
+                ≡ specs.forwarded self.old.next self.old.mask (specs.forward_amount self.old.next tsn)
+        }
+        ensures stale { result ≡ false → self.new ≡ self.old }
+    {
+        let skip = distance(self.cumulative(), tsn);
+        if stream >= self.streams() || skip == 0 || skip >= 0x80000000 {
+            return false;
+        }
+        let mask = if skip < 64 { self.mask >> skip } else { 0 };
+        let (count, suffix) = drain(64, mask);
+        self.next = self.next.wrapping_add(skip).wrapping_add(count as u32);
+        self.mask = suffix;
+        let cumulative = self.cumulative();
+        self.queue.forward(cumulative, stream, ssn);
         true
     }
 }
