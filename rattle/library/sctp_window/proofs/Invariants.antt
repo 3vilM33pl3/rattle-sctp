@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool
+from std.List use List
+from RattleOwnership.References use RefValue
+
+abbrev pub scan-size : ℕ → RefValue (List ℕ) → ℕ → ℕ → ℕ → ℕ → Bool → ℕ
+scan-size fuel bytes at previous remaining offset found = fuel

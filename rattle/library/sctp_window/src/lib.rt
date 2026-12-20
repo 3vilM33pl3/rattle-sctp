@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Sliding-window sender decisions for RFC 9260. The 64-slot bound is
+//! shared with the receive scoreboard. Offsets count TSNs, not bytes.
+
+/// RFC 9260 §§1.6, 6.2.1. Only a cumulative ACK retires DATA.
+/// Some(0) still permits a fresh gap report or window update.
+#[total]
+pub fn ack_count(base: u32, count: usize, cum: u32) -> Option<usize>
+    ensures accept {
+        (n : ℕ) → result ≡ Some n →
+        (n ≡ specs.distance base cum) × (n ≤ count) × (count ≤ 64)
+    }
+    ensures reject { result ≡ None → specs.within base count cum ≡ false }
+{
+    let n = cum.wrapping_sub(base) as usize;
+    if count > 64 || n > count { None } else { Some(n) }
+}
+
+/// RFC 9260 §7.2.4. Only a new miss indication counts. Duplicate SACKs
+/// do not trigger another fast retransmission for the same TSN.
+#[total]
+pub fn missing(reports: u8, evidence: bool, already_fast: bool) -> (u8, bool)
+    ensures count { result.0 ≡ specs.reports reports evidence }
+    ensures fire { result.1 ≡ specs.trigger reports evidence already_fast }
+{
+    let n = if reports >= 3 { 3 } else if evidence { reports + 1 } else { reports };
+    (n, reports == 2 && evidence && !already_fast)
+}
+
+/// RFC 9260 §§3.3.1, 6.1, 6.2.1. Flight includes headers and padding.
+/// The caller has already reduced rwnd by unacknowledged payload bytes.
+#[total]
+pub fn credit(cwnd: u32, rwnd: u32, flight: u32) -> u32
+    ensures { result ≡ specs.capacity cwnd rwnd flight }
+    ensures fits {
+        0 < result → (result ≤ 1136) × (result ≤ rwnd) ×
+        (flight + (result + 19) / 4 * 4 ≤ cwnd)
+    }
+{
+    let aligned = cwnd.saturating_sub(flight) / 4 * 4;
+    aligned.saturating_sub(16).min(rwnd).min(1136)
+}
+
+/// RFC 9260 §§7.2.3–7.2.4. Assign to both cwnd and ssthresh once on
+/// entering Fast Recovery. The caller also clears partial_bytes_acked.
+#[total]
+pub fn fast_window(cwnd: u32, pmdcs: u32) -> u32
+    ensures { result ≡ specs.reduction cwnd pmdcs }
+{
+    (cwnd / 2).max(pmdcs.saturating_mul(4))
+}
+
+#[total]
+fn be16(bytes: &[u8], pos: usize) -> usize
+    requires { pos + 2 ≤ length bytes.now }
+    ensures { result ≡ specs.be16 bytes.now pos }
+{
+    bytes[pos] as usize * 256 + bytes[pos + 1] as usize
+}
+
+#[total]
+fn scan(fuel: usize, bytes: &[u8], at: usize, previous: usize, remaining: usize,
+        offset: usize, found: bool) -> bool
+    requires { at ≤ length bytes.now }
+    ensures { result ≡ specs.scan fuel bytes.now at previous remaining offset found }
+{
+    if at == bytes.len() { return found; }
+    if fuel == 0 || bytes.len() - at < 4 { return false; }
+    let start = be16(bytes, at);
+    let end = be16(bytes, at + 2);
+    if start <= previous || start > end || end > remaining { return false; }
+    scan(fuel - 1, bytes, at + 4, end, remaining, offset, found || (start <= offset && offset <= end))
+}
+
+/// RFC 9260 §3.3.4. Pass only the Gap Ack Blocks, without the duplicate
+/// TSN array. Remaining counts chunks after the new cumulative point.
+#[total]
+pub fn gap_valid(blocks: &[u8], remaining: usize) -> bool
+    ensures { result ≡ (leb remaining 64 && specs.scan 64 blocks.now 0 0 remaining 0 true) }
+{
+    remaining <= 64 && scan(64, blocks, 0, 0, remaining, 0, true)
+}
+
+/// RFC 9260 §§3.3.4, 6.2.1. A malformed tail invalidates earlier matches.
+#[total]
+pub fn gap_contains(blocks: &[u8], offset: usize) -> bool
+    ensures { result ≡ specs.scan 64 blocks.now 0 0 64 offset false }
+{
+    scan(64, blocks, 0, 0, 64, offset, false)
+}

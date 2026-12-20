@@ -1,0 +1,48 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- RFC 9260 §§1.6, 3.3.4, 6.1, 6.2.1 and 7.2.3–7.2.4.
+from Prim.Native.Nat use max, min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
+from std.List use List
+from std.Path use refl, ◌≡◌
+
+-- The outstanding interval is (base, base + count]. The base itself
+-- is admissible for a duplicate ACK or a pure window update.
+abbrev pub distance : ℕ → ℕ → ℕ
+distance base cum = (cum + 2 ^ 32 - base) % 2 ^ 32
+
+abbrev pub within : ℕ → ℕ → ℕ → Bool
+within base count cum = leb count 64 && leb (distance base cum) count
+
+-- Miss evidence is supplied by the HTNA logic. A retransmission can
+-- only be requested on crossing the threshold, once per eligible TSN.
+abbrev pub reports : ℕ → Bool → ℕ
+reports old evidence = min 3 (old + cond evidence 1 0)
+
+abbrev pub trigger : ℕ → Bool → Bool → Bool
+trigger old evidence fast = eqb old 2 && evidence && not fast
+
+-- Account for the padded 16-byte DATA header and payload on the path.
+-- rwnd is remaining user-byte credit, after subtracting in-flight data.
+abbrev pub capacity : ℕ → ℕ → ℕ → ℕ
+capacity cwnd rwnd flight = min 1136 (min rwnd (((cwnd - flight) / 4) * 4 - 16))
+
+abbrev pub reduction : ℕ → ℕ → ℕ
+reduction cwnd pmdcs = min 4294967295 (max (cwnd / 2) (4 * pmdcs))
+
+abbrev pub be16 : List ℕ → ℕ → ℕ
+be16 bytes pos = get_or bytes pos 0 * 256 + get_or bytes (pos + 1) 0
+
+-- Every complete four-octet block is a positive inclusive range strictly
+-- after the previous range and within the unretired suffix. The scan
+-- returns true only if the entire list is valid AND the query is met.
+-- Set found initially to true to check validity alone.
+abbrev pub scan : ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → Bool → Bool
+scan zero bytes at previous remaining offset found = eqb at (length bytes) && found
+scan (suc fuel) bytes at previous remaining offset found =
+    let start = be16 bytes at in
+    let end = be16 bytes (at + 2) in
+    cond (eqb at (length bytes)) found
+        (leb (at + 4) (length bytes) && ltb previous start && leb start end && leb end remaining
+            && scan fuel bytes (at + 4) end remaining offset (found || (leb start offset && leb offset end)))

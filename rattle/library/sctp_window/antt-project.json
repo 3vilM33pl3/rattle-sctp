@@ -1,0 +1,6 @@
+{
+  "name": "sctp_window",
+  "src": "specs",
+  "mounts": {"std": "../../../antt/lib", "native": "../../../antt/lib/native"},
+  "native-extensions": ["nat"]
+}
