@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Message-oriented SCTP over a caller-supplied datagram transport.
+#![dialect(Rust)]
+
+mod cookie;
