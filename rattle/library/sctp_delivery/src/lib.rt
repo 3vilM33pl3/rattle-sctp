@@ -67,3 +67,301 @@ fn advance(expected: u16, unordered: bool) -> u16
 {
     if unordered { expected } else { expected.wrapping_add(1) }
 }
+
+#[total]
+fn credit(next: u32, mask: u64, offset: u32) -> (u32, u64)
+    requires { offset < 64 }
+    ensures { result ≡ specs.wire_credit next mask offset }
+{
+    let (count, suffix) = drain(64, mark(mask, offset));
+    (next.wrapping_add(count as u32), suffix)
+}
+
+/// One complete application message. An unordered SSN is never exposed.
+#[derive(Drop)]
+pub struct Message {
+    pub stream: u16,
+    pub sequence: Option<u16>,
+    pub ppid: u32,
+    pub unordered: bool,
+    pub payload: Vec<u8>,
+}
+
+// A maximal run of consecutive DATA chunks. A run need not yet have its
+// first or last fragment. The TSN scoreboard survives delivery of a run.
+#[derive(Drop)]
+struct Run {
+    first: u32,
+    last: u32,
+    stream: u16,
+    ssn: u16,
+    ppid: u32,
+    unordered: bool,
+    begin: bool,
+    end: bool,
+    payload: Vec<u8>,
+}
+
+// RFC 9260 §§3.3.1 and 6.9. Classic DATA never interleaves fragments.
+#[total]
+fn adjacent(left: &Run, right: &Run) -> bool
+    ensures {
+        result ≡ (eqb ((left.now.last + 1) % 2 ^ 32) right.now.first
+            && not left.now.end && not right.now.begin
+            && eqb left.now.stream right.now.stream
+            && eqb left.now.ppid right.now.ppid
+            && (cond left.now.unordered right.now.unordered
+                (not right.now.unordered && eqb left.now.ssn right.now.ssn)))
+    }
+{
+    left.last.wrapping_add(1) == right.first && !left.end && !right.begin
+        && left.stream == right.stream && left.ppid == right.ppid
+        && left.unordered == right.unordered && (left.unordered || left.ssn == right.ssn)
+}
+
+fn join(mut left: Run, right: Run) -> Run
+    ensures { result.payload ≡ left.payload ++ right.payload }
+    ensures extent { (result.first ≡ left.first) × (result.last ≡ right.last) }
+    ensures flags { (result.begin ≡ left.begin) × (result.end ≡ right.end) }
+    ensures id {
+        (result.stream ≡ left.stream) × (result.ssn ≡ left.ssn)
+                 × (result.unordered ≡ left.unordered) × (result.ppid ≡ left.ppid)
+    }
+{
+    left.payload.extend_from_slice(&right.payload);
+    left.end = right.end;
+    left.last = right.last;
+    left
+}
+
+#[derive(Drop)]
+struct Queue {
+    expected: Vec<u16>,
+    pending: Vec<Run>,
+    delivered: Vec<Message>,
+    used: u32,
+}
+
+/// A receiver keeps up to 64 KiB of payload, with at most 16 KiB in one
+/// message and 64 receive slots beyond the cumulative TSN.
+#[derive(Drop)]
+pub struct Receiver {
+    next: u32,
+    mask: u64,
+    queue: Queue,
+}
+
+impl Receiver {
+    pub fn new(initial_tsn: u32, streams: u16) -> Self
+        ensures { (result.next ≡ initial_tsn) × (result.mask ≡ 0) × (result.queue.used ≡ 0) }
+    {
+        Self {
+            next: initial_tsn, mask: 0,
+            queue: Queue {
+                expected: vec![0u16; streams as usize],
+                pending: Vec::new(), delivered: Vec::new(), used: 0,
+            },
+        }
+    }
+
+    #[total]
+    pub fn cumulative(&self) -> u32
+        ensures { result ≡ (self.now.next + 4294967295) % 2 ^ 32 }
+    {
+        self.next.wrapping_sub(1)
+    }
+
+    #[total]
+    pub fn duplicate(&self, tsn: u32) -> bool
+        ensures { result ≡ eqb (specs.slot self.now.mask (specs.distance self.now.next tsn)) 64 }
+    {
+        slot(self.mask, distance(self.next, tsn)) == 64
+    }
+
+    #[total]
+    pub fn window(&self) -> u32
+        ensures { result ≡ 65536 - self.now.queue.used }
+    {
+        65536u32.saturating_sub(self.queue.used)
+    }
+
+    #[total]
+    pub fn streams(&self) -> u16
+        ensures { result ≡ min 65535 (length self.now.queue.expected) }
+    {
+        self.queue.expected.len().min(65535) as u16
+    }
+}
+
+// The application queue owns the original bytes even after the contiguous
+// ACK has advanced. Only pop or explicit abandonment frees receive credit.
+impl Queue {
+    fn release(&mut self, run: Run) {
+        let Run { stream, ssn, ppid, unordered, payload, .. } = run;
+        let index = stream as usize;
+        if index < self.expected.len() {
+            let expected = self.expected[index];
+            self.expected[index] = advance(expected, unordered);
+            let sequence = if unordered { None } else { Some(ssn) };
+            self.delivered.push(Message { stream, sequence, ppid, unordered, payload });
+        }
+    }
+
+    // Complete messages blocked by a hole on one stream never delay other streams.
+    fn flush(&mut self, stream: u16) {
+        let index = stream as usize;
+        loop {
+            if index >= self.expected.len() {
+                return;
+            }
+            let expected = self.expected[index];
+            let mut i = 0;
+            while i < self.pending.len() {
+                let run = &self.pending[i];
+                if run.stream == stream && run.begin && run.end && ready(expected, run.ssn, run.unordered) {
+                    break;
+                }
+                i += 1;
+            }
+            if i >= self.pending.len() {
+                return;
+            }
+            let run = self.pending.swap_remove(i);
+            self.release(run);
+        }
+    }
+
+    fn insert(&mut self, mut run: Run) -> bool {
+        let length = run.payload.len();
+        if length > 16384 || self.used > 65536 || length > 65536 - self.used as usize {
+            return false;
+        }
+        // Check the merged size before modifying either neighbor. At most one
+        // run on each side can be adjacent, even if TSNs have wrapped to zero.
+        let mut remaining = 16384 - length;
+        for other in &self.pending {
+            if adjacent(other, &run) || adjacent(&run, other) {
+                if other.payload.len() > remaining {
+                    return false;
+                }
+                remaining -= other.payload.len();
+            }
+        }
+        let mut i = 0;
+        while i < self.pending.len() {
+            if adjacent(&self.pending[i], &run) {
+                run = join(self.pending.swap_remove(i), run);
+            } else if adjacent(&run, &self.pending[i]) {
+                run = join(run, self.pending.swap_remove(i));
+            } else {
+                i += 1;
+            }
+        }
+        self.used += length as u32;
+        let stream = run.stream;
+        self.pending.push(run);
+        self.flush(stream);
+        true
+    }
+
+    fn pop(&mut self) -> Option<Message> {
+        if self.delivered.is_empty() {
+            return None;
+        }
+        let message = self.delivered.remove(0);
+        self.used = self.used.saturating_sub(message.payload.len().min(65536) as u32);
+        Some(message)
+    }
+}
+
+fn fragment(tsn: u32, stream: u16, ssn: u16, ppid: u32, flags: u8, bytes: &[u8]) -> Run
+    ensures { result.payload ≡ bytes.now }
+    ensures extent { (result.first ≡ tsn) × (result.last ≡ tsn) }
+    ensures id { (result.stream ≡ stream) × (result.ssn ≡ ssn) × (result.ppid ≡ ppid) }
+    ensures flags {
+        (result.unordered ≡ leb 4 (flags % 8)) × (result.begin ≡ leb 2 (flags % 4))
+        × (result.end ≡ eqb (flags % 2) 1)
+    }
+{
+    let mut payload = Vec::new();
+    payload.extend_from_slice(bytes);
+    Run {
+        first: tsn, last: tsn, stream, ssn, ppid, payload,
+        unordered: flags % 8 >= 4, begin: flags % 4 >= 2, end: flags % 2 == 1,
+    }
+}
+
+impl Receiver {
+    /// True means this TSN was newly accepted, irrespective of whether
+    /// the corresponding complete message was ready for the application.
+    /// RFC 9260 §6.5 requires ACK-and-discard for invalid stream identifiers.
+    /// The calling association emits the accompanying Invalid Stream error.
+    pub fn receive(&mut self, tsn: u32, stream: u16, ssn: u16, ppid: u32, flags: u8, payload: &[u8]) -> bool
+        ensures accepted {
+            result ≡ true →
+            let d = specs.distance self.old.next tsn in
+            (specs.slot self.old.mask d < 64)
+            × ((self.new.next, self.new.mask) ≡ specs.wire_credit self.old.next self.old.mask d)
+        }
+        ensures rejected {
+            result ≡ false → (self.new.next ≡ self.old.next) × (self.new.mask ≡ self.old.mask)
+        }
+    {
+        let offset = slot(self.mask, distance(self.next, tsn));
+        if offset >= 64 || payload.is_empty() || payload.len() > 16384 {
+            return false;
+        }
+        if stream < self.streams() {
+            let run = fragment(tsn, stream, ssn, ppid, flags, payload);
+            if !self.queue.insert(run) {
+                return false;
+            }
+        }
+        let (next, mask) = credit(self.next, self.mask, offset);
+        self.next = next;
+        self.mask = mask;
+        true
+    }
+
+    /// RFC 9260 §§3.3.4 and 6.7. Return inclusive, one-based SACK offsets.
+    pub fn gaps(&self) -> Vec<(u16, u16)> {
+        let mut gaps = Vec::new();
+        let mut i = 0u32;
+        while i < 64 {
+            if !recorded(self.mask, i) {
+                i += 1;
+                continue;
+            }
+            let first = i + 1;
+            while i < 64 && recorded(self.mask, i) {
+                i += 1;
+            }
+            if first <= 64 && i <= 64 {
+                gaps.push((first as u16, i as u16));
+            }
+        }
+        gaps
+    }
+
+    pub fn pop(&mut self) -> Option<Message>
+        ensures { (self.new.next ≡ self.old.next) × (self.new.mask ≡ self.old.mask) }
+    {
+        self.queue.pop()
+    }
+
+    /// RFC 6525 §5.2.2 E3. The caller checks the Sender's Last Assigned
+    /// TSN and completes any deferred reset (E2) before calling this.
+    pub fn reset_stream(&mut self, stream: u16) -> bool {
+        let i = stream as usize;
+        for run in &self.queue.pending {
+            if run.stream == stream {
+                return false;
+            }
+        }
+        if i >= self.queue.expected.len() {
+            return false;
+        }
+        self.queue.expected[i] = 0;
+        true
+    }
+}
