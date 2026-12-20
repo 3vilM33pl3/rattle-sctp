@@ -216,3 +216,34 @@ pub fn active_path(previous: u16, count: u16, inactive: u32) -> Option<u16>
     }
     first_active(0, previous + 1, inactive)
 }
+
+/// Replay a single reliable DATA transfer under packet loss (RFC 9260
+/// §§6.2, 6.3.3 and 8.1). Each pair records arrival of DATA at the peer
+/// and of a SACK at the sender. A reply without arrival models a stale
+/// cumulative ACK. Return the count of new receptions and sender success.
+/// This is a deterministic test oracle, independent of network I/O.
+#[total]
+pub fn replay(cumulative: u32, budget: u32, attempts: &[(bool, bool)]) -> (u8, bool)
+    ensures model { result ≡ specs.transfer cumulative false budget attempts.now }
+    ensures once { result.0 ≤ 1 }
+    ensures acknowledged { result.1 ≡ true → result.0 ≡ 1 }
+{
+    let sent = cumulative.wrapping_add(1);
+    let mut errors = 0;
+    let mut received = 0;
+    for &attempt in attempts {
+        let ack = if attempt.0 { sent } else { cumulative };
+        if attempt.0 && received == 0 {
+            received += 1;
+        }
+        if attempt.1 && ack_valid(cumulative, sent, ack) {
+            return (received, true);
+        }
+        let (next, exhausted) = fail_count(errors, budget);
+        if exhausted {
+            return (received, false);
+        }
+        errors = next;
+    }
+    (received, false)
+}

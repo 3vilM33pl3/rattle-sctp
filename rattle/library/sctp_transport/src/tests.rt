@@ -95,3 +95,13 @@ fn path_failover_skips_inactive_destinations() {
     assert_eq!(active_path(0, 0, 0), None);
     assert_eq!(active_path(0, 17, 0), None);
 }
+
+#[test]
+fn reliable_transfer_across_wraparound_with_lost_data_and_lost_ack() {
+    let attempts = [(false, true), (true, false), (true, true), (true, true)];
+    assert_eq!(replay(0xffffffff, 0, &attempts), (0, false));
+    assert_eq!(replay(0xffffffff, 1, &attempts), (1, false));
+    assert_eq!(replay(0xffffffff, 2, &attempts), (1, true));
+    assert_eq!(replay(0xffffffff, 3, &attempts), (1, true));
+    assert_eq!(replay(7, 10, &[]), (0, false));
+}

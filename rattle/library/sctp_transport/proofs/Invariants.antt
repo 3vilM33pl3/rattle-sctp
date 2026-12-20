@@ -1,4 +1,23 @@
-from Prim.Native.Nat use ℕ, ◌-◌
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.sctp_transport.crate.given use replay-given
+from Rattle.sctp_transport.specs use successor, transfer
+from native.Bool use eqb
+from std.Bool use false
+from std.Path use ◌≡◌
 
 abbrev pub first_active-size : ℕ → ℕ → ℕ → ℕ
 first_active-size start end inactive = end - start
+
+-- Each iteration removes one attempt from the model. Counts already
+-- observed plus future new receptions remain the original total.
+abbrev pub replay {𝓁} : replay-given {𝓁, _}
+replay = record {
+    loop-attempt = λ now.
+        let future = transfer now.cumulative (eqb now.received 1) (now.budget - now.errors) now.attempt-iterator in
+        (now.errors ≤ now.budget) × (now.received ≤ 1) ×
+        (now.sent ≡ successor now.cumulative) ×
+        ((now.received + future.0, future.1) ≡ transfer now.cumulative false now.budget now.attempts.now);
+}

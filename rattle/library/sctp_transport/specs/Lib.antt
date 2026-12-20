@@ -2,9 +2,10 @@
 -- successor of the latest cumulative acknowledgement (modulo 2^32).
 from Prim.Native.Nat use min, max, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use eqb, leb, ltb
-from std.Bool use Bool, cond, false, true, ◌&&◌
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Path use refl, ◌≡◌
+from std.Path use ◌≡◌
 
 abbrev pub successor : ℕ → ℕ
 successor cumulative = (cumulative + 1) % 2 ^ 32
@@ -113,3 +114,56 @@ ack_bound window limit partial flight acked mtu = grind
 -- RFC 9260 §§6.4.1 and 8.2. One inactive bit per configured path.
 abbrev pub flag : ℕ → ℕ → ℕ
 flag mask i = (mask / 2 ^ i) % 2
+
+-- RFC 9260 §§6.2, 6.2.1, 6.3.3 and 8.1. Each pair models one DATA
+-- attempt followed by the opportunity for a SACK. The first bit says
+-- the receiver accepted the DATA (or recognised a retransmission). The
+-- second says the reply could get back. An unsuccessful attempt ends
+-- in a timeout. Replaying the old cumulative ACK also counts as failure.
+-- This model concerns one reliable chunk in an established association.
+-- Peer state survives loss, no competing message or reset intervenes,
+-- and each retry has an active path and a timer firing.
+abbrev pub Attempts : Type 0
+Attempts = List (Bool × Bool)
+
+-- The result is (new receptions, acknowledged). A duplicate produces
+-- a SACK but does not count as a second new reception. The supplied
+-- budget counts retransmissions in addition to the initial attempt.
+abbrev pub transfer : ℕ → Bool → ℕ → Attempts → ℕ × Bool
+transfer _ _ _ [] = (0, false)
+transfer base seen budget (attempt ∷ rest) =
+    let tsn = successor base in
+    let ack = cond attempt.0 tsn base in
+    let done = attempt.1 && advances base tsn ack in
+    let received : ℕ = cond seen 0 (cond attempt.0 1 0) in
+    let later : ℕ × Bool = cond (done || eqb budget 0) (0, done)
+        (transfer base (seen || attempt.0) (budget - 1) rest) in
+    (received + later.0, later.1)
+
+-- Safety for every finite loss trace, even when the retry budget is
+-- exhausted. A sender cannot infer success if no copy ever reached the
+-- receiver, and the receiver never accepts the same DATA twice.
+pub at_most_once : (base : ℕ) (seen : Bool) (budget : ℕ) (attempts : Attempts) →
+    let outcome = transfer base seen budget attempts in
+    let credit : ℕ = cond seen 0 1 in
+    (outcome.0 ≤ credit) × (outcome.1 ≡ true → outcome.0 ≡ credit)
+at_most_once base seen budget [] = grind
+at_most_once base seen budget (a ∷ rest) =
+    grind (at_most_once base (seen || a.0) (budget - 1) rest)
+
+-- A bounded fairness premise: one attempt gets through in both
+-- directions before give-up. The prefix may lose any number of DATA
+-- packets or SACKs within the retry budget. The suffix is arbitrary.
+pub ack_progress : (base : ℕ) (seen : Bool) (budget : ℕ) (prefix suffix : Attempts) →
+    length prefix ≤ budget →
+    (transfer base seen budget (prefix ++ (true, true) ∷ suffix)).1 ≡ true
+ack_progress base seen budget [] suffix fits = grind
+ack_progress base seen budget (a ∷ rest) suffix fits =
+    grind (ack_progress base (seen || a.0) (budget - 1) rest suffix omega)
+
+pub reliable_progress : (base budget : ℕ) (prefix suffix : Attempts) →
+    length prefix ≤ budget →
+    transfer base false budget (prefix ++ (true, true) ∷ suffix) ≡ (1, true)
+reliable_progress base budget prefix suffix fits =
+    grind (ack_progress base false budget prefix suffix fits,
+        at_most_once base false budget (prefix ++ (true, true) ∷ suffix))
