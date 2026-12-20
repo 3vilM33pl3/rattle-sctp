@@ -114,16 +114,25 @@ impl UdpAssociation {
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        while let Some(d) = self.endpoint.take_packet() {
+        // A busy interface retains its unsent datagrams in FIFO order.
+        // Try the other sockets once before returning to the receive loop.
+        let mut blocked = 0u32;
+        for _ in 0..self.endpoint.outbox.len() {
+            let Some(d) = self.endpoint.take_packet() else { break };
             let path = d.path as usize;
             let socket = if self.sockets.len() == 1 { 0 } else { path };
+            if blocked & (1 << socket) != 0 {
+                self.endpoint.outbox.push(d);
+                continue;
+            }
             match self.sockets[socket].send_to(&d.bytes, self.peers[path]) {
                 Ok(n) => if n != d.bytes.len() { return Err(Error::from(ErrorKind::WriteZero)); },
                 Err(e) => {
                     if self.route_failure(e.kind()) { continue; }
                     if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::Interrupted {
-                        self.endpoint.outbox.insert(0, d);
-                        break;
+                        blocked |= 1 << socket;
+                        self.endpoint.outbox.push(d);
+                        continue;
                     }
                     return Err(e);
                 }

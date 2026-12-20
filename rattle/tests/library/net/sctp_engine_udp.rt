@@ -124,6 +124,10 @@ fn multihomed_failover(mixed: bool) -> io::Result<()> {
     let mut wire = [0u8; 2048];
     let (m,other) = retry.peek_from(&mut wire)?;
     assert!(other == src1 && wire[..m] == lost[..n]);
+    // The backup must be serviced within two polls even if the first
+    // receive socket always has packets ready.
+    for _ in 0..4 { inject.send_to(b"unrelated",dst0)?; }
+    b.poll()?;
     b.poll()?;
     let moved = b.pop().unwrap();
     assert!(moved.payload.as_slice() == b"move this record" && moved.sequence == Some(0));
@@ -133,6 +137,8 @@ fn multihomed_failover(mixed: bool) -> io::Result<()> {
         b.poll()?;
     }
 
+    // Drain the remaining unrelated packets before inspecting the probe.
+    for _ in 0..3 { b.poll()?; }
     // An on-demand heartbeat and its matching echo restore the primary.
     assert!(a.heartbeat(0));
     a.poll()?;
