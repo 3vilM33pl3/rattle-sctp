@@ -27,7 +27,7 @@ from RattleLanguage.Target use x86_64
 from RattleLanguage.Types use scalar
 from RattleLanguage.Value use Value
 from RattleLinux.SystemCalls use
-    has_report_form, is_plain_select, is_plain_socket, kinds_named, lacks_address, linux_calls,
+    has_report_form, is_plain_select, is_plain_socket, is_socket, kinds_named, lacks_address, linux_calls,
     name_for, reads_own_limit
 from RattleLinux.Translation use Kind
 from RattleLinuxDescriptors.Table use IsRunFrom
@@ -138,7 +138,7 @@ is_usual_use futex args = eqb (argNat args 1) 128 || eqb (argNat args 1) 129
 is_usual_use rt_sigaction args = eqb (argNat args 0) SIGPIPE
 is_usual_use getrlimit args = eqb (argNat args 0) RLIMIT_STACK
 is_usual_use rt_sigprocmask args = eqb (argNat args 2) 0
-is_usual_use socket args = is_plain_socket (low_halves args)
+is_usual_use socket args = is_socket (low_halves args)
 is_usual_use socketpair args = is_plain_socket (low_halves args)
 is_usual_use ppoll args = eqb (argNat args 3) 0
 is_usual_use epoll_pwait args = eqb (argNat args 4) 0

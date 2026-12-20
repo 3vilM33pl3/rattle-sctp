@@ -130,3 +130,11 @@ a_null_address_has_its_own_name :
     ≡ [ some "recvfrom_no_address", some "recvfrom", some "recvfrom" ]
 unfolding x86_user-specs-Proofs-Unfold-all call_table
 a_null_address_has_its_own_name = refl
+
+-- RFC 6458 §§3.1.1 and 4.1.1, at the compiled Linux call boundary.
+sctp_internet_only :
+    map (takes "socket")
+      [ [ 2, 0x80001, 132 ], [ 10, 0x80005, 132 ], [ 1, 1, 132 ], [ 2, 2, 132 ] ]
+    ≡ [ true, true, false, false ]
+unfolding call_table
+sctp_internet_only = refl

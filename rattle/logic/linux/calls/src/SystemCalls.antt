@@ -52,6 +52,15 @@ is_plain_socket (family ∷ kind ∷ protocol ∷ _) =
     is_family family && (is_stream || has_datagrams || has_packets)
 is_plain_socket _ = false
 
+-- RFC 6458 §§3.1.1, 4.1.1: SOCK_SEQPACKET and SOCK_STREAM respectively.
+-- Linux IPPROTO_SCTP (132) is meaningful only for Internet sockets.
+abbrev pub is_socket : (arguments : List ℕ) → Bool
+is_socket (family ∷ kind ∷ protocol ∷ rest) =
+    is_plain_socket (family ∷ kind ∷ protocol ∷ rest)
+    || (any (eqb family) [ Abi.AF_INET, Abi.AF_INET6 ]
+        && any (eqb (kind % 16)) [ 1, 5 ] && eqb protocol 132)
+is_socket _ = false
+
 -- A new limit could bring a signal, and the model overwrites the answer for the stack.
 abbrev pub reads_own_limit : (process resource new : ℕ) → Bool
 reads_own_limit process resource new =
@@ -94,7 +103,7 @@ may_pass Sysno.pidfd_open (_ ∷ flags ∷ _) = has_only flags 0x800  -- a proce
 may_pass Sysno.landlock_restrict_self (_ ∷ flags ∷ _) = has_only flags 7
 may_pass Sysno.clock_gettime (clock ∷ _) = has_only clock 7
 may_pass Sysno.clock_getres (clock ∷ _) = has_only clock 7
-may_pass Sysno.socket arguments = is_plain_socket arguments
+may_pass Sysno.socket arguments = is_socket arguments
 may_pass Sysno.socketpair arguments = is_plain_socket arguments
 may_pass Sysno.sendto (_ ∷ _ ∷ flags ∷ has_address ∷ size ∷ _) =
     may_send flags && (eqb has_address 1 || eqb size 0)

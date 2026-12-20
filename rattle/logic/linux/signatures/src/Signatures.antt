@@ -45,6 +45,13 @@ is_plain_socket argument =
     let has_packets = eqb (argument 1 % 16) 5 && eqb (argument 2) 0 && eqb (argument 0) 1 in
     any (eqb (argument 0)) [ 1, 2, 10 ] && (is_stream || has_datagrams || has_packets)
 
+-- RFC 6458 §§3.1.1, 4.1.1. Keep socketpair on the original predicate.
+abbrev pub is_socket : Test
+is_socket argument =
+    is_plain_socket argument
+    || (any (eqb (argument 0)) [ 2, 10 ]
+        && any (eqb (argument 1 % 16)) [ 1, 5 ] && eqb (argument 2) 132)
+
 -- PR_SET_DUMPABLE takes only 0.
 abbrev pub stays_closed : Test
 stays_closed argument = not (eqb (argument 0) 4) || eqb (argument 1) 0
@@ -79,7 +86,7 @@ tests = [
   ("landlock_restrict_self", λ argument. has_only (argument 1) 7),
   ("clock_gettime", λ argument. has_only (argument 0) 7),
   ("clock_getres", λ argument. has_only (argument 0) 7),
-  ("socket", is_plain_socket),
+  ("socket", is_socket),
   ("socketpair", is_plain_socket),
   ("sendto",
       λ argument.

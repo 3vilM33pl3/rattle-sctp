@@ -54,3 +54,14 @@ polled_buffers_stay_apart = refl
 an_unsigned_result_has_32_bits :
     map (allows_success Result.unsigned) [ 0xffff_ffff, 2 ^ 32 ] ≡ [ true, false ]
 an_unsigned_result_has_32_bits = refl
+
+-- RFC 6458 §§3.1.1 and 4.1.1. Also reject datagram, raw, local and paired sockets.
+sctp_socket_styles :
+    map (may_pass Sysno.socket)
+      [ [ 2, 0x80001, 132 ], [ 10, 1, 132 ], [ 2, 5, 132 ], [ 10, 0x80805, 132 ],
+        [ 2, 2, 132 ], [ 10, 3, 132 ], [ 1, 1, 132 ], [ 1, 5, 132 ] ]
+    ≡ [ true, true, true, true, false, false, false, false ]
+sctp_socket_styles = refl
+
+sctp_has_no_socketpair : may_pass Sysno.socketpair [ 2, 1, 132 ] ≡ false
+sctp_has_no_socketpair = refl
