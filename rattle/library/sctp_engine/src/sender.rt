@@ -57,7 +57,9 @@ impl Endpoint {
         if !self.established() || self.busy() || stream >= self.outbound_streams()
             || bytes.is_empty() || bytes.len() > MAX_RECORD { return false; }
         if let Some(end) = expires {
-            if !self.supports_timed() || unordered || end <= now { return false; }
+            if !sctp_control::can_time(self.supports_timed(), unordered, bytes.len(), self.rwnd, now, end) {
+                return false;
+            }
         }
         let ssn = self.outbound[stream as usize];
         self.record = Some(Record {
@@ -96,24 +98,19 @@ impl Endpoint {
 
     pub(super) fn pump(&mut self, now: u64) {
         if !self.flight.is_empty() || self.record.is_none() { return; }
-        if self.expired(now) {
-            self.forward(now);
-            return;
-        }
         let Some(r) = &mut self.record else { return };
         let p = &self.paths[self.path as usize];
         let probe = self.rwnd == 0;
         let credit = if probe { 1 } else { self.rwnd };
-        let size = sctp_control::fragment_size((r.bytes.len() - r.cursor) as u32, PMDCS-16, credit);
+        let Some(part) = sctp_control::fragment(&r.bytes, r.cursor, PMDCS-16, credit) else { return };
+        let size = part.len() as u32;
         if probe {
             if !transport::may_probe(size, PMDCS, p.cwnd, self.rwnd, elapsed(now, self.sent_at), p.rto) { return; }
         } else if !transport::may_send(size, PMDCS, p.cwnd, self.rwnd) { return; }
         r.probe = probe;
         let end = r.cursor + size as usize;
-        let mut flags = if r.unordered { 4 } else { 0 };
-        if r.cursor == 0 { flags |= 2; }
-        if end == r.bytes.len() { flags |= 1; }
-        let bytes = data(self.cumulative.wrapping_add(1), r.stream, r.ssn, r.ppid, flags, &r.bytes[r.cursor..end]);
+        let flags = sctp_control::flags(r.cursor, end, r.bytes.len(), r.unordered);
+        let bytes = data(self.cumulative.wrapping_add(1), r.stream, r.ssn, r.ppid, flags, part);
         r.cursor = end;
         self.track(bytes, now);
     }
@@ -122,12 +119,19 @@ impl Endpoint {
     /// must not reopen its advertised receive window (RFC 9260 §6.2.1).
     pub(super) fn acknowledge(&mut self, ack: u32, window: u32, now: u64) -> bool {
         if ack == self.cumulative {
+            // RFC 9260 §6.1 A. A responding zero-window peer is still alive.
+            if let Some(r) = &mut self.record {
+                if r.probe {
+                    self.retries = 0;
+                    if window != 0 { r.probe = false; }
+                }
+            }
             self.rwnd = window;
             return true;
         }
         if self.flight.len() < 8 || !(self.flight[0] == 0 || self.flight[0] == 192)
             || !transport::ack_valid(self.cumulative, word(&self.flight,4), ack) { return false; }
-        if self.flight[0] == 0 {
+        if self.flight[0] == 0 && !self.record.as_ref().map_or(false, |r| r.probe) {
             self.paths[self.path as usize].acknowledge(self.flight.len() as u32,
                 elapsed(now, self.sent_at), self.retries != 0);
         }

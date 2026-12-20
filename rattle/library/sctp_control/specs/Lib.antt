@@ -1,8 +1,11 @@
 -- Decisions common to active and passive associations. Lengths include headers but exclude padding.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌%◌, ◌≤◌, ◌^◌
 from native.Bool use eqb, leb, ltb
-from std.Bool use Bool, true, false, ◌&&◌
-from std.Path use refl, ◌≡◌
+from native.Nat use min-eq_left
+from native.List use take, drop, take-take, take-append-drop
+from std.List use List, ◌++◌
+from std.Bool use Bool, not, true, false, ◌&&◌
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
 
 -- RFC 9260 §§3.3.2, 3.3.3 and 5.1. The initial window is at least 1500.
 abbrev pub offer : ℕ → ℕ → ℕ → ℕ → Bool
@@ -45,3 +48,20 @@ abandon negotiated limited expires now = negotiated && limited && leb expires no
 pub reliable : (negotiated : Bool) (expires now : ℕ) → abandon negotiated false expires now ≡ false
 reliable true expires now = refl
 reliable false expires now = refl
+
+-- RFC 9260 §6.9. Appending a slice to the already transmitted prefix
+-- preserves exactly the prefix ending at the new cursor. Applying this
+-- invariant to the last fragment yields the original record.
+pub extend_prefix : (bytes : List ℕ) (start end : ℕ) → start ≤ end →
+    take start bytes ++ drop start (take end bytes) ≡ take end bytes
+extend_prefix bytes start end ordered =
+    let same = take-take start end bytes ∙ ap (λ n. take n bytes) (min-eq_left ordered) in
+    ap (λ xs. xs ++ drop start (take end bytes)) (sym same)
+        ∙ take-append-drop start (take end bytes)
+
+-- RFC 3758 §4.1 TR3. This profile assigns a timed record one TSN and
+-- only admits it when it can be transmitted immediately in full.
+abbrev pub can_time : Bool → Bool → ℕ → ℕ → ℕ → ℕ → Bool
+can_time enabled unordered size credit now deadline =
+    enabled && not unordered && ltb 0 size && leb size 1136
+        && leb size credit && ltb now deadline

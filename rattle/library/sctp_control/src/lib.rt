@@ -75,3 +75,46 @@ mod tests {
         assert_eq!(fragment_size(8, 4, 3), 3);
     }
 }
+
+/// RFC 9260 §6.9. Every successful step consumes the next nonempty slice.
+/// The proof ties the on-wire payload to the prefix acknowledged so far.
+#[total]
+pub fn fragment(record: &[u8], start: usize, capacity: u32, window: u32) -> Option<&[u8]>
+    ensures extent {
+        (part : _) → result ≡ Some part →
+        (0 < length part.now) × (length part.now ≤ window) × (length part.now ≤ capacity)
+        × (start + length part.now ≤ length record.now)
+    }
+    ensures prefix {
+        (part : _) → result ≡ Some part →
+        take start record.now ++ part.now ≡ take (start + length part.now) record.now
+    }
+    ensures progress {
+        start < length record.now → length record.now ≤ 16384 → 0 < capacity → 0 < window → result ≢ None
+    }
+{
+    if record.len() > 16384 || start >= record.len() || capacity == 0 || window == 0 {
+        return None;
+    }
+    let size = fragment_size((record.len() - start) as u32, capacity, window);
+    Some(&record[start..start + size as usize])
+}
+
+/// RFC 9260 §3.3.1. All reserved bits cleared, B/E mark actual record edges.
+#[total]
+pub fn flags(start: usize, end: usize, size: usize, unordered: bool) -> u8
+    ensures encoding { result ≡ cond unordered 4 0 + cond (eqb start 0) 2 0 + cond (eqb end size) 1 0 }
+    ensures bits { result < 8 }
+{
+    let u: u8 = if unordered { 4 } else { 0 };
+    let b: u8 = if start == 0 { 2 } else { 0 };
+    let e: u8 = if end == size { 1 } else { 0 };
+    u + b + e
+}
+
+#[total]
+pub fn can_time(enabled: bool, unordered: bool, size: usize, credit: u32, now: u64, deadline: u64) -> bool
+    ensures { result ≡ specs.can_time enabled unordered size credit now deadline }
+{
+    enabled && !unordered && size > 0 && size <= 1136 && size as u32 <= credit && now < deadline
+}

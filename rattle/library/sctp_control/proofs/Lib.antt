@@ -1,1 +1,4 @@
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sctp_control.specs use extend_prefix
+pub ruleset fragment-default_tactic = (auto, extend_prefix)

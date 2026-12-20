@@ -197,3 +197,42 @@ fn packet_loss_matrix() {
         assert!(!a.busy() && !a.failed() && delivered == 1 && b.pop().is_none());
     }
 }
+
+#[test]
+fn zero_window_does_not_consume_an_unassigned_tsn() {
+    let (mut a, mut b) = connected();
+    a.input(&packet(200,100,11,&sack(0xfffffffe,0,&[],None)),0,5);
+    assert!(!a.send(6,1,7,false,Some(8),b"expired"));
+    assert!(a.send(6,1,7,false,None,b"record"));
+    assert!(a.take_packet().is_none());
+    a.tick(1005);
+    assert!(a.take_packet().is_none());
+    a.tick(1006);
+    let probe = a.take_packet().unwrap();
+    assert!(word(&probe.bytes,16) == 0xffffffff && short(&probe.bytes,22) == 0);
+    b.input(&probe.bytes,0,1007);
+    deliver(&mut b,&mut a,1008);
+    deliver(&mut a,&mut b,1009);
+    deliver(&mut b,&mut a,1010);
+    assert!(!a.busy() && b.pop().unwrap().payload.as_slice() == b"record");
+}
+
+#[test]
+fn simultaneous_shutdown() {
+    let (mut a, mut b) = connected();
+    assert!(a.shutdown(5) && b.shutdown(5));
+    for i in 0..2 {
+        deliver(&mut a,&mut b,6+i);
+        deliver(&mut b,&mut a,6+i);
+    }
+    assert!(a.finished() && b.finished() && !a.failed() && !b.failed());
+}
+
+#[test]
+fn retry_limit_is_failure_not_graceful_close() {
+    let (mut a, _) = connected();
+    assert!(a.send(6,0,0,false,None,b"unacknowledged"));
+    assert!(a.shutdown(7));
+    for t in 1..13 { a.tick(70000*t); }
+    assert!(a.failed() && a.finished() && a.take_packet().is_none());
+}
