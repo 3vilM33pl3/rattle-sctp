@@ -93,6 +93,7 @@ program_test(
     loopback = True,
     root = "sctp_engine_udp.rt",
     deps = [
+        "//library/sctp",
         "//library/sctp_engine",
         "//library/std",
     ],

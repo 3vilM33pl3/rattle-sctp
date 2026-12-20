@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 //! RFC 6951 transport. UDP port numbers are independent of inner SCTP ports.
 //! The caller supplies the allowed local/peer pairs for this association.
-//! An observed source port never silently replaces a configured path.
+//! A valid SCTP packet can refresh a unique peer port mapping (§5.4).
 use super::{Endpoint, Message, PMDCS, PathEvent, transport};
 use std::io::{self, Error, ErrorKind};
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
 pub struct UdpAssociation {
-    // Either all paths share one socket or path i uses sockets[i].
+    // Several peer addresses can share a bound local interface.
     sockets: Vec<UdpSocket>,
     next_socket: usize,
+    routes: Vec<usize>,
+    rebinding: bool,
     peers: Vec<SocketAddr>,
     started: Instant,
     endpoint: Endpoint,
@@ -47,8 +49,11 @@ impl UdpAssociation {
         if peers.is_empty() || peers.len() > 16 { return Err(Error::from(ErrorKind::InvalidInput)); }
         let mut endpoint = Endpoint::new(local_port, peer_port, streams, peers.len() as u16)?;
         let mut locals = Vec::new();
+        let mut routes = Vec::new();
         for i in 0..peers.len() {
-            let local = sockets[if paired { i } else { 0 }].local_addr()?;
+            let route = if paired { i } else { 0 };
+            routes.push(route);
+            let local = sockets[route].local_addr()?;
             let peer = peers[i];
             if peer.port() == 0 || peer.ip().is_unspecified() || peer.ip().is_multicast()
                 || local.is_ipv4() != peer.is_ipv4() || (!paired && peers[..i].contains(&peer)) {
@@ -68,7 +73,40 @@ impl UdpAssociation {
         } else {
             for socket in &sockets { socket.set_nonblocking(true)?; }
         }
-        Ok(Self { sockets, next_socket: 0, peers, started: Instant::now(), endpoint, buffer: vec![0; 65536] })
+        Ok(Self { sockets, next_socket: 0, routes, rebinding: true, peers, started: Instant::now(), endpoint, buffer: vec![0; 65536] })
+    }
+
+    /// Set false to pin ports on a network where rebinding is undesirable.
+    pub fn set_rebinding(&mut self, enabled: bool) { self.rebinding = enabled; }
+
+    pub fn peer_addr(&self, path: u16) -> Option<SocketAddr> {
+        self.peers.get(path as usize).copied()
+    }
+
+    // RFC 6951 §5.4. Match exact tuples first. A new port cannot
+    // disambiguate multiple peers sharing the same local socket and IP.
+    fn ingress(&mut self, socket: usize, source: SocketAddr, n: usize) -> Option<usize> {
+        let mut candidate = None;
+        let mut unique = true;
+        for i in 0..self.peers.len() {
+            if self.routes[i] != socket { continue; }
+            let mut peer = self.peers[i];
+            if peer == source { return Some(i); }
+            peer.set_port(source.port());
+            if peer != source { continue; }
+            if candidate.is_some() { unique = false; }
+            candidate = Some(i);
+        }
+        let i = candidate?;
+        let e = &self.endpoint;
+        let bytes = &self.buffer[..n];
+        let tag = super::packet::validate(bytes,e.local,e.peer);
+        if !super::mobility::port_change(self.rebinding,unique,e.state(),tag.is_some(),
+                                        tag.unwrap_or(0),e.local_tag,source.port()) { return None; }
+        // INIT and reflected control traffic cannot identify this incarnation.
+        if bytes[12] == 1 || ((bytes[12] == 6 || bytes[12] == 14) && bytes[13] & 1 != 0) { return None; }
+        self.peers[i] = source;
+        Some(i)
     }
 
     pub fn now(&self) -> u64 { self.started.elapsed().as_millis() as u64 }
@@ -120,7 +158,7 @@ impl UdpAssociation {
         for _ in 0..self.endpoint.outbox.len() {
             let Some(d) = self.endpoint.take_packet() else { break };
             let path = d.path as usize;
-            let socket = if self.sockets.len() == 1 { 0 } else { path };
+            let socket = self.routes[path];
             if blocked & (1 << socket) != 0 {
                 self.endpoint.outbox.push(d);
                 continue;
@@ -153,10 +191,7 @@ impl UdpAssociation {
             self.next_socket = (i + 1) % count;
             match self.sockets[i].recv_from(&mut self.buffer) {
                 Ok((n, source)) => {
-                    let path = if count == 1 {
-                        self.peers.iter().position(|peer| *peer == source)
-                    } else if self.peers[i] == source { Some(i) } else { None };
-                    if let Some(index) = path {
+                    if let Some(index) = self.ingress(i,source,n) {
                         let now = self.now();
                         self.endpoint.input(&self.buffer[..n], index as u16, now);
                     }

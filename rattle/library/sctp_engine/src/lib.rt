@@ -203,8 +203,7 @@ impl Endpoint {
     }
 
     fn drive_close(&mut self, now: u64) {
-        if self.busy() { return; }
-        self.control.local(state::DRAINED, false);
+        if !self.retained.drain(&mut self.control,self.record.is_some(),self.resetting.is_some()) { return; }
         if self.state() == state::SHUTDOWN_SENT {
             self.track(chunk(7, 0, &self.rx.cumulative().to_be_bytes()), now);
         } else if self.state() == state::SHUTDOWN_ACK_SENT {
@@ -220,6 +219,7 @@ impl Endpoint {
     }
 }
 
+mod mobility;
 mod udp;
 pub use udp::UdpAssociation;
 

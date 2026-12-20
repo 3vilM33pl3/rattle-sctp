@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: Apache-2.0
+#![dialect(Rattle)]
+
+/// RFC 6951 §5.4 and RFC 9260 §8.5. Only the current incarnation of
+/// an existing association can change an unambiguous UDP mapping.
+/// The caller matches the ingress socket and source IP before this step.
+#[total]
+pub(super) fn port_change(enabled: bool, unique: bool, phase: u8, valid: bool,
+                          tag: u32, local: u32, port: u16) -> bool
+    ensures exact {
+        result ≡ (enabled && unique && leb 1 phase && leb phase 7 && valid &&
+                  eqb tag local && ltb 0 tag && ltb 0 port)
+    }
+    ensures bound {
+        result ≡ true → (tag ≡ local) × (0 < tag) × (valid ≡ true) ×
+            (unique ≡ true) × (0 < phase) × (phase ≤ 7) × (0 < port)
+    }
+{
+    enabled && unique && phase >= 1 && phase <= 7 && valid && tag == local && tag != 0 && port != 0
+}

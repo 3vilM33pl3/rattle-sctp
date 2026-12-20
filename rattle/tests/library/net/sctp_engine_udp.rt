@@ -171,7 +171,59 @@ fn multihomed_failover(mixed: bool) -> io::Result<()> {
     Ok(())
 }
 
+// RFC 6951 §5.4. Move just the outer port of a real in-flight DATA
+// packet. The receiver must return the SACK to the translated tuple.
+fn port_rebinding(ip: &str) -> io::Result<()> {
+    let a0 = UdpSocket::bind((ip,0))?;
+    let b0 = UdpSocket::bind((ip,0))?;
+    let src = a0.local_addr()?;
+    let dst = b0.local_addr()?;
+    let capture = b0.try_clone()?;
+    let translated = UdpSocket::bind((ip,0))?;
+    translated.set_read_timeout(Some(std::time::Duration::from_millis(500)))?;
+    let mut a = UdpAssociation::new(a0,vec![dst],5010,5020,2)?;
+    let mut b = UdpAssociation::new(b0,vec![src],5020,5010,2)?;
+    assert!(a.open());
+    while !a.endpoint().established() || !b.endpoint().established() {
+        assert!(a.now() < 5000);
+        a.poll()?;
+        b.poll()?;
+    }
+    assert!(a.send(1,19,false,None,b"same association"));
+    a.poll()?;
+    let mut wire = [0u8;2048];
+    let (n,from) = capture.recv_from(&mut wire)?;
+    assert_eq!(from,src);
+    assert_eq!(wire[12],0);
+    let mut bad = wire[..n].to_vec();
+    bad[4] ^= 1;
+    translated.send_to(&bad,dst)?;
+    b.poll()?;
+    assert!(b.peer_addr(0) == Some(src) && b.pop().is_none());
+    // Repair the CRC to isolate the verification-tag check.
+    bad[8..12].copy_from_slice(&[0;4]);
+    let crc = sctp::crc32c(&bad);
+    bad[8..12].copy_from_slice(&crc.to_le_bytes());
+    translated.send_to(&bad,dst)?;
+    b.poll()?;
+    assert!(b.peer_addr(0) == Some(src) && b.pop().is_none());
+    b.set_rebinding(false);
+    translated.send_to(&wire[..n],dst)?;
+    b.poll()?;
+    assert!(b.peer_addr(0) == Some(src) && b.pop().is_none());
+    b.set_rebinding(true);
+    translated.send_to(&wire[..n],dst)?;
+    b.poll()?;
+    assert_eq!(b.peer_addr(0),Some(translated.local_addr()?));
+    assert_eq!(b.pop().unwrap().payload.as_slice(),b"same association");
+    let (m,peer) = translated.recv_from(&mut wire)?;
+    assert!(peer == dst && m >= 28 && wire[12] == 3);
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
+    port_rebinding("127.0.0.1")?;
+    port_rebinding("::1")?;
     exercise("127.0.0.1", "127.0.0.2", true)?;
     exercise("::1", "::1", false)?;
     invalid_paths()?;
