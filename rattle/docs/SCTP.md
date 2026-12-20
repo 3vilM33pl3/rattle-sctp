@@ -1,6 +1,6 @@
 # SCTP in this Rattle fork
 
-This is experimental SCTP support for x86-64 Linux. It has two layers:
+This is experimental SCTP support for x86-64 Linux. It has two layers.
 
 * [`library/sctp`](../library/sctp) contains wire-format helpers and associated contracts from [RFC 9260](https://www.rfc-editor.org/rfc/rfc9260): header and chunk parsing, DATA flags, serial-number helpers, and CRC32C packet checksums.
 * [`library/std/src/net/sctp.rt`](../library/std/src/net/sctp.rt) and its `sctp/` modules expose native Linux one-to-one and one-to-many endpoints, record boundaries, notifications, multihoming, and selected socket options from [RFC 6458](https://www.rfc-editor.org/rfc/rfc6458). The SCTP state machine, congestion control, retransmission, and association management remain in the Linux kernel.
@@ -9,23 +9,33 @@ The implementation is a fork-side adaptation of [3vilM33pl3/rust-sctp at `b81351
 
 ## Bootstrap from scratch
 
-Build the modified Rattle toolchain before building the SCTP targets. From `rattle/`:
+Build the modified Rattle toolchain before building the SCTP targets. The host needs x86-64 Linux with AVX2, 16 GiB of memory, about 10 GB of disk, network access, and gcc. Install [Bazelisk](https://bazel.build/install/bazelisk) on `PATH` as `bazel`. The bootstrap also needs [rustup](https://rustup.rs), Bash 4.4 or later, GNU coreutils 8.31 or later, and the x86 model in `../x86-model`. From `rattle` run:
 
 ```sh
 (cd ../antt && rustup target add x86_64-unknown-linux-musl)
 ./bootstrap.sh
 ```
 
-This is the normal source bootstrap and can take hours. If an existing `rattle/build/rattle` is available, the incremental form is `./bootstrap.sh build/rattle`. The bootstrap must include the current Rattle, standard-library, SCTP, and AnTT logic sources; do not use a stale compiler or a previously generated library artifact when evaluating a modified logic file.
+This is the normal source bootstrap and can take hours. If an existing `rattle/build/rattle` is available, the incremental form is `./bootstrap.sh build/rattle`. The bootstrap must include the current Rattle, standard-library, SCTP, and AnTT logic sources. Do not use a stale compiler or a previously generated library artifact when evaluating a modified logic file.
+
+## Build
+
+From `rattle`, build the SCTP and standard-library crates with:
+
+```sh
+bazel build //library/sctp //library/std
+```
 
 ## Tests
 
-Run these from `rattle/` after bootstrapping. They are commands to reproduce the checks; this document does not assert that they have passed in the current checkout.
+Use these commands from `rattle` after bootstrapping:
 
 ```sh
 bazel test --define checked=off //library/sctp:sctp_test
 bazel test --define checked=off //tests/library/net:sctp_loopback_test
 bazel test --define checked=off //library/std/tests/sctp_options:sctp_options_test
+bazel test --define checked=off //compiler/backend/refinement/linux:linux_test
+bazel test --define checked=off //compiler/backend/refinement/linux/tests:linux_tests_test
 ```
 
 The loopback tests cover one-to-one and one-to-many associations, IPv4/IPv6, record boundaries, shutdown notifications, multihoming, and selected option behavior. `sctp_options` exercises option layouts and rejects oversized variable-length inputs. The test definitions require Linux SCTP and loopback access.
@@ -37,7 +47,7 @@ tests/library/net/sctp_interop/run.sh \
   /path/to/rust-sctp/build/host/stage1
 ```
 
-The fixture exchanges data on stream 1, checks the PPID `0x01020304`, and sends a reply in the opposite direction. It needs a Linux kernel with SCTP enabled and the rust-sctp stage-1 compiler and libraries available.
+The fixture exchanges data on stream 1, checks the PPID `0x01020304`, and sends a reply in the opposite direction. It needs a Linux kernel with SCTP enabled and a supplied rust-sctp stage-1 compiler and its libraries. The supplied stage1 need not have been built from the reference commit above. The script compiles the Rust peer with whichever stage1 directory you provide.
 
 For explicit UDP encapsulation, [`set_remote_udp_encaps_port`](../library/std/src/net/sctp/options.rt) follows [RFC 6951](https://www.rfc-editor.org/rfc/rfc6951). Run the dedicated fixture from `rattle/`:
 
