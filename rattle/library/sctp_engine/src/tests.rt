@@ -366,3 +366,58 @@ fn every_four_fragment_arrival_order_and_duplicate() {
         }
     }
 }
+
+#[test]
+fn live_window_agrees_with_two_peer_replay_at_every_step() {
+    // Independently lose DATA and the corresponding SACK on each of four
+    // original TSNs. Deliver in reverse order and service later timers.
+    let mut payload = Vec::new();
+    for i in 0..4096 { payload.push((i%251) as u8); }
+    for loss in 0u32..256 {
+        let (mut a,mut b) = connected();
+        assert!(a.send(5,1,91,false,None,&payload));
+        assert!(a.unconfirmed_chunks() == 4);
+        let mut events = Vec::new();
+        let mut delivered = false;
+        let mut first = true;
+        let mut now = 6;
+        while a.busy() {
+            assert!(now < 700000 && !a.failed());
+            let mut batch = Vec::new();
+            while let Some(d) = a.take_packet() { batch.push(d); }
+            while let Some(d) = batch.pop() {
+                let index = word(&d.bytes,16).wrapping_sub(0xffffffff);
+                assert!(index < 4);
+                let arrives = !first || loss & (1 << (index*2)) == 0;
+                let ack = arrives && (!first || loss & (2 << (index*2)) == 0);
+                if arrives {
+                    b.input(&d.bytes,d.path,now);
+                    let reply = b.take_packet().unwrap();
+                    if ack { a.input(&reply.bytes,reply.path,now+1); }
+                }
+                events.push((index,arrives,if ack { 4 } else { 0 }));
+                let (sender,next,gaps) = sctp_exchange::replay(4,&events);
+                assert_eq!(a.retained.cumulative().wrapping_sub(0xfffffffe),sender);
+                assert_eq!(a.unconfirmed_chunks(),4-sender as usize);
+                assert_eq!(b.rx.cumulative().wrapping_sub(0xfffffffe),next);
+                let mut observed = 0u64;
+                for (lo,hi) in b.rx.gaps() {
+                    for offset in lo..=hi { observed |= 1u64 << (offset-1); }
+                }
+                assert_eq!(observed,gaps);
+                if let Some(m) = b.pop() {
+                    assert!(!delivered && m.payload == payload && m.sequence == Some(0));
+                    delivered = true;
+                }
+                assert_eq!(delivered,next == 4);
+                now += 2;
+            }
+            first = false;
+            if a.outbox.is_empty() && a.busy() {
+                now += 70000;
+                a.tick(now);
+            }
+        }
+        assert!(delivered && !a.failed() && b.pop().is_none());
+    }
+}
