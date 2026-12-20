@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+use std::io;
+use std::net::{SctpSendInfo, SctpStream, SocketAddr};
+use std::time::Duration;
+
+fn main() -> io::Result<()> {
+    let address: SocketAddr = std::env::args().nth(1).unwrap().parse().unwrap();
+    let client = SctpStream::connect(address)?;
+    client.set_read_timeout(Some(Duration::from_secs(5)))?;
+    client.set_default_send_info(SctpSendInfo {
+        stream: 1, ppid: 0x01020304, ..Default::default()
+    })?;
+    assert!(client.send(b"rattle")? == 6);
+    let mut buf = [0; 64];
+    let record = client.recv_message(&mut buf)?;
+    assert!(!record.flags.notification && record.flags.end_of_record);
+    assert!(&buf[..record.len] == b"rust-sctp");
+    Ok(())
+}
