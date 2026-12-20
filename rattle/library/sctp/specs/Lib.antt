@@ -1,9 +1,9 @@
-from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use eqb, leb, ltb
 from native.List use drop, get_or, length, take
-from std.List use List, [], foldl, ◌∷◌
-from std.Path use refl, ◌≡◌
-from std.Bool use Bool, ◌&&◌
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], foldl, foldl-append, ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌≡◌
 
 -- RFC 9260 §1.6, following RFC 1982 §3.2. A distance of exactly half
 -- the serial space leaves the two serial numbers incomparable.
@@ -71,5 +71,53 @@ crc32c bytes = 4294967295 - update 4294967295 bytes
 abbrev pub packet_crc : List ℕ → ℕ
 packet_crc xs =
     let head = update 4294967295 (take 8 xs) in
-    let cleared = update head [ 0, 0, 0, 0 ] in
-    4294967295 - update cleared (drop 12 xs)
+    let cleared = update head [ 0, 0, 0, 0 ] in 4294967295 - update cleared (drop 12 xs)
+
+-- Properties of the model, checkable separately from Rattle.
+pub extent_bounds : (n : ℕ) → (n ≤ padded n) × (padded n ≤ n + 3) × (padded n % 4 ≡ 0)
+extent_bounds n = (omega, omega, omega)
+
+pub chunk_progress : (xs : List ℕ)
+    → has_chunk xs ≡ true
+    → (4 ≤ be16 xs 2) × (be16 xs 2 ≤ padded (be16 xs 2)) × (padded (be16 xs 2) ≤ length xs)
+chunk_progress xs accepted = grind (extent_bounds (be16 xs 2))
+
+pub nonempty_data :
+    (xs : List ℕ) → has_data xs ≡ true → (0 < be16 xs 2 - 16) × (16 + (be16 xs 2 - 16) ≤ length xs)
+nonempty_data xs accepted = grind (extent_bounds (be16 xs 2))
+
+pub serial_asymmetric : (a b : ℕ) → a < 2 ^ 32 → b < 2 ^ 32 → before a b ≡ true → before b a ≡ false
+serial_asymmetric a b ha hb forward = grind
+
+pub half_range : (a b : ℕ)
+    → a < 2 ^ 32
+    → b < 2 ^ 32
+    → distance a b ≡ 2 ^ 31
+    → (before a b ≡ false) × (before b a ≡ false)
+half_range a b ha hb opposite = grind
+
+-- The three updates implement the RFC's logical replacement of the
+-- checksum field by four zeros. No copy of the packet is necessary.
+pub masked_packet :
+    (xs : List ℕ) → crc32c (take 8 xs ++ ([ 0, 0, 0, 0 ] ++ drop 12 xs)) ≡ packet_crc xs
+masked_packet xs =
+    ap (λ state. 4294967295 - state)
+      (foldl-append crc_byte 4294967295 (take 8 xs) ([ 0, 0, 0, 0 ] ++ drop 12 xs))
+
+-- ASCII "123456789" has the standard CRC32C check value 0xe3069283.
+pub crc_check : crc32c [ 49, 50, 51, 52, 53, 54, 55, 56, 57 ] ≡ 3808858755
+unfolding crc_bit
+crc_check = refl
+
+-- Cross-check the same independent Go hash/crc32 fixture as src/tests.rt.
+fixture : List ℕ
+fixture = [ 0x13, 0x88, 0x13, 0x89, 0x12, 0x34, 0x56, 0x78, 0xcb, 0x93, 0x78, 0x57, 0, 3, 0, 17,
+    0xff, 0xff, 0xff, 0xfe, 0, 2, 0, 7, 0, 0, 0, 51, 0xab, 0, 0, 0 ]
+
+fixture_check :
+    (has_header fixture ≡ true)
+    × (has_data (drop 12 fixture) ≡ true)
+    × (stored_crc fixture ≡ 0x577893cb)
+    × (packet_crc fixture ≡ 0x577893cb)
+unfolding crc_bit fixture
+fixture_check = (refl, refl, refl, refl)

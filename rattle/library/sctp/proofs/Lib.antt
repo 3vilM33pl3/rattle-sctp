@@ -1,4 +1,8 @@
-from Rattle.core.specs.Lemmas.Auto use with_elements
-from Rattle.sctp.specs use crc_bit_value
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sctp.specs use crc_bit_value, extent_bounds
 
-pub ruleset default_tactic = (with_elements, crc_bit_value)
+pub from Rattle.core.specs.Lemmas.Auto use with_elements as default_tactic
+pub ruleset padded_length-default_tactic = (auto, extent_bounds)
+-- Only a single CRC step needs its defining equation. Keep it opaque
+-- when reasoning about byte streams and the four skipped octets.
+pub ruleset crc_bit-default_tactic = (auto, crc_bit_value)
