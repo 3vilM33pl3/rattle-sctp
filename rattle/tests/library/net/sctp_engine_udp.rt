@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Exercise both association roles using ordinary UDP sockets, without
+//! requiring the kernel SCTP module. Leave one destination unresponsive.
+#![dialect(Rust)]
+
+use std::io;
+use std::net::UdpSocket;
+use sctp_engine::UdpAssociation;
+
+fn exercise(local: &str, alternate: &str, lose_init: bool) -> io::Result<()> {
+    let client = UdpSocket::bind((local, 0))?;
+    let server = UdpSocket::bind((alternate, 0))?;
+    let silent = UdpSocket::bind((local, 0))?;
+    let from = client.local_addr()?;
+    let mut paths = Vec::new();
+    if lose_init { paths.push(silent.local_addr()?); }
+    paths.push(server.local_addr()?);
+    let mut a = UdpAssociation::new(client, paths, 5010, 5020, 4)?;
+    let mut b = UdpAssociation::new(server, vec![from], 5020, 5010, 2)?;
+    assert!(a.open());
+    let bytes = vec![0x9a; 4097];
+    let mut sent = false;
+    let mut received = false;
+    let mut replied = false;
+    while !a.endpoint().finished() || !b.endpoint().finished() {
+        assert!(a.now() < 8000);
+        a.poll()?;
+        b.poll()?;
+        if a.endpoint().established() && !sent {
+            assert!(a.endpoint().path() == lose_init as u16);
+            assert!(a.endpoint().outbound_streams() == 2);
+            assert!(!a.send(2, 17, false, None, b"outside the negotiated streams"));
+            assert!(a.send(1, 17, false, None, &bytes));
+            sent = true;
+        }
+        if let Some(m) = b.pop() {
+            assert!(!received && m.ppid == 17 && m.stream == 1 && m.payload == bytes);
+            assert!(b.send(0, 18, true, None, b"ok"));
+            received = true;
+        }
+        if let Some(m) = a.pop() {
+            assert!(!replied && m.ppid == 18 && m.unordered && m.payload.as_slice() == b"ok");
+            assert!(a.shutdown());
+            replied = true;
+        }
+    }
+    assert!(sent && received && replied && !a.endpoint().failed() && !b.endpoint().failed());
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
+    exercise("127.0.0.1", "127.0.0.2", true)?;
+    exercise("::1", "::1", false)
+}

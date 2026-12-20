@@ -4,16 +4,25 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: $0 [--udp] [--rust-stage1 PATH]"
+    echo "Usage: $0 [--udp] [--rust-stage1 PATH] [--go-root PATH]"
     echo "  --udp               observe SCTP over UDP in a private Linux network namespace"
+    echo "  --go-root PATH      also run the user-space engine against Rust and Go (requires --rust-stage1)"
     echo "  --rust-stage1 PATH  exchange records with a rust-sctp peer built by PATH/bin/rustc"
 }
 
 udp=false
 stage=
+go_root=
 while (($#)); do
     case "$1" in
         --udp) udp=true ;;
+        --go-root)
+            if (($# < 2)) || [[ ! -x $2/bin/go ]]; then
+                echo "Supply a go-sctp root containing bin/go." >&2
+                exit 2
+            fi
+            go_root=$(realpath "$2")
+            shift ;;
         --rust-stage1)
             if (($# < 2)) || [[ ! -x $2/bin/rustc ]]; then
                 echo "Supply a rust-sctp stage1 directory containing bin/rustc." >&2
@@ -27,6 +36,11 @@ while (($#)); do
     shift
 done
 
+if [[ -n $go_root && -z $stage ]]; then
+    echo "--go-root requires --rust-stage1 for the two-peer fixture." >&2
+    exit 2
+fi
+
 cd "$(dirname "$0")/../../.."
 if [[ ! -x build/rattle || ! -x build/cargo/release/antt ]]; then
     echo "Run ./bootstrap.sh from rattle/ first." >&2
@@ -38,14 +52,21 @@ fi
 
 # These check the wire model and Linux request rules independently of Bazel.
 antt=$PWD/build/cargo/release/antt
-(cd library/sctp && "$antt" check --no-cache specs)
+crates=(sctp sctp_association sctp_control sctp_delivery sctp_transport)
+build_targets=(//library/std //library/sctp_engine)
+test_targets=(//library/sctp_engine:sctp_engine_test //tests/library/net:sctp_engine_udp_test)
+for crate in "${crates[@]}"; do
+    (cd "library/$crate" && "$antt" check --no-cache specs)
+    build_targets+=("//library/$crate")
+    test_targets+=("//library/$crate:${crate}_test")
+done
 "$antt" check --no-cache logic/linux/calls/src
 "$antt" check --no-cache logic/linux/host/tests/src
 
 # Ask for the library on its own and with cfg(test). Do not import release proofs.
-bazel build --define checked=off //library/sctp //library/std
+bazel build --define checked=off "${build_targets[@]}"
 bazel test --define checked=off --nocache_test_results \
-    //library/sctp:sctp_test \
+    "${test_targets[@]}" \
     //library/std/tests/sctp_options:sctp_options_test \
     //tests/library/net:sctp_loopback_test \
     //tests/library/net:sockets_test \
@@ -56,3 +77,8 @@ bazel test --define checked=off --nocache_test_results \
 
 if "$udp"; then tests/library/net/sctp_udp/run.sh; fi
 if [[ -n $stage ]]; then tests/library/net/sctp_interop/run.sh "$stage"; fi
+if [[ -n $go_root ]]; then
+    dir=tests/library/net/sctp_engine_peer
+    bazel build --define checked=off "//$dir"
+    "$dir/peers.sh" "bazel-bin/$dir/sctp_engine_peer" "$stage" "$go_root"
+fi
