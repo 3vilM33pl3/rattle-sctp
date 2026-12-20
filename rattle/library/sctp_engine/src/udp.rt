@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //! RFC 6951 transport. UDP port numbers are independent of inner SCTP ports.
-//! The caller supplies verified destination addresses for this association.
+//! The caller supplies the allowed local/peer pairs for this association.
+//! An observed source port never silently replaces a configured path.
 use super::{Endpoint, Message, PMDCS, transport};
 use std::io::{self, Error, ErrorKind};
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
 pub struct UdpAssociation {
-    socket: UdpSocket,
+    // Either all paths share one socket or path i uses sockets[i].
+    sockets: Vec<UdpSocket>,
+    next_socket: usize,
     peers: Vec<SocketAddr>,
     started: Instant,
     endpoint: Endpoint,
@@ -19,16 +22,51 @@ impl UdpAssociation {
     /// for the active end. Each path must map to the same logical peer.
     pub fn new(socket: UdpSocket, peers: Vec<SocketAddr>, local_port: u16,
                peer_port: u16, streams: u16) -> io::Result<Self> {
+        Self::configure(vec![socket], peers, local_port, peer_port, streams, false)
+    }
+
+    /// RFC 6951 §§5.1 and 5.3. Each entry pairs a bound local address with
+    /// the remote UDP encapsulation address. Use the same local UDP port
+    /// on each interface when possible. IPv4 and IPv6 may coexist.
+    pub fn multihomed(paths: Vec<(UdpSocket,SocketAddr)>, local_port: u16,
+                      peer_port: u16, streams: u16) -> io::Result<Self> {
+        if paths.is_empty() || paths.len() > 16 { return Err(Error::from(ErrorKind::InvalidInput)); }
+        let mut sockets = Vec::new();
+        let mut peers = Vec::new();
+        for (socket, peer) in paths {
+            sockets.push(socket);
+            peers.push(peer);
+        }
+        Self::configure(sockets, peers, local_port, peer_port, streams, true)
+    }
+
+    fn configure(sockets: Vec<UdpSocket>, peers: Vec<SocketAddr>, local_port: u16,
+                 peer_port: u16, streams: u16, paired: bool) -> io::Result<Self> {
         if peers.is_empty() || peers.len() > 16 { return Err(Error::from(ErrorKind::InvalidInput)); }
         let mut endpoint = Endpoint::new(local_port, peer_port, streams, peers.len() as u16)?;
+        let mut locals = Vec::new();
         for i in 0..peers.len() {
-            if peers[i].port() == 0 || peers[..i].contains(&peers[i]) {
+            let local = sockets[if paired { i } else { 0 }].local_addr()?;
+            let peer = peers[i];
+            if peer.port() == 0 || peer.ip().is_unspecified() || peer.ip().is_multicast()
+                || local.is_ipv4() != peer.is_ipv4() || (!paired && peers[..i].contains(&peer)) {
                 return Err(Error::from(ErrorKind::InvalidInput));
             }
-            endpoint.paths[i].cwnd = transport::initial_cwnd_for(PMDCS, peers[i].is_ipv4());
+            if paired {
+                // A wildcard or a cloned socket cannot identify an ingress path.
+                if local.ip().is_unspecified() || local.ip().is_multicast() || locals.contains(&local.ip()) {
+                    return Err(Error::from(ErrorKind::InvalidInput));
+                }
+                locals.push(local.ip());
+            }
+            endpoint.paths[i].cwnd = transport::initial_cwnd_for(PMDCS, peer.is_ipv4());
         }
-        socket.set_read_timeout(Some(Duration::from_millis(25)))?;
-        Ok(Self { socket, peers, started: Instant::now(), endpoint, buffer: vec![0; 65536] })
+        if sockets.len() == 1 {
+            sockets[0].set_read_timeout(Some(Duration::from_millis(25)))?;
+        } else {
+            for socket in &sockets { socket.set_nonblocking(true)?; }
+        }
+        Ok(Self { sockets, next_socket: 0, peers, started: Instant::now(), endpoint, buffer: vec![0; 65536] })
     }
 
     pub fn now(&self) -> u64 { self.started.elapsed().as_millis() as u64 }
@@ -46,31 +84,63 @@ impl UdpAssociation {
         self.endpoint.send(now, stream, ppid, unordered, expires, payload)
     }
 
+    // Treat local route failure as a lost datagram on that path. The
+    // protocol timers must still run so another path can carry the retry.
+    fn route_failure(&self, kind: ErrorKind) -> bool {
+        self.peers.len() > 1 && matches!(kind, ErrorKind::NetworkUnreachable
+            | ErrorKind::HostUnreachable | ErrorKind::NetworkDown
+            | ErrorKind::AddrNotAvailable | ErrorKind::ConnectionRefused)
+    }
+
     fn flush(&mut self) -> io::Result<()> {
         while let Some(d) = self.endpoint.take_packet() {
-            let n = self.socket.send_to(&d.bytes, self.peers[d.path as usize])?;
-            if n != d.bytes.len() { return Err(Error::from(ErrorKind::WriteZero)); }
+            let path = d.path as usize;
+            let socket = if self.sockets.len() == 1 { 0 } else { path };
+            match self.sockets[socket].send_to(&d.bytes, self.peers[path]) {
+                Ok(n) => if n != d.bytes.len() { return Err(Error::from(ErrorKind::WriteZero)); },
+                Err(e) => {
+                    if self.route_failure(e.kind()) { continue; }
+                    if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::Interrupted {
+                        self.endpoint.outbox.insert(0, d);
+                        break;
+                    }
+                    return Err(e);
+                }
+            }
         }
         Ok(())
     }
 
-    /// Drive retransmissions and process at most one UDP datagram per call.
+    /// Drive timers and process at most one datagram per call. Rotate the
+    /// first socket examined so a busy path cannot starve heartbeat replies.
     pub fn poll(&mut self) -> io::Result<()> {
         let now = self.now();
         self.endpoint.tick(now);
         self.flush()?;
-        match self.socket.recv_from(&mut self.buffer) {
-            Ok((n, source)) => {
-                if let Some(index) = self.peers.iter().position(|peer| *peer == source) {
-                    let now = self.now();
-                    self.endpoint.input(&self.buffer[..n], index as u16, now);
+        let count = self.sockets.len();
+        for _ in 0..count {
+            let i = self.next_socket;
+            self.next_socket = (i + 1) % count;
+            match self.sockets[i].recv_from(&mut self.buffer) {
+                Ok((n, source)) => {
+                    let path = if count == 1 {
+                        self.peers.iter().position(|peer| *peer == source)
+                    } else if self.peers[i] == source { Some(i) } else { None };
+                    if let Some(index) = path {
+                        let now = self.now();
+                        self.endpoint.input(&self.buffer[..n], index as u16, now);
+                    }
+                    return self.flush();
+                }
+                Err(e) => {
+                    if e.kind() != ErrorKind::WouldBlock && e.kind() != ErrorKind::TimedOut
+                        && e.kind() != ErrorKind::Interrupted && !self.route_failure(e.kind()) {
+                        return Err(e);
+                    }
                 }
             }
-            Err(e) => {
-                if e.kind() != ErrorKind::WouldBlock && e.kind() != ErrorKind::TimedOut
-                    && e.kind() != ErrorKind::Interrupted { return Err(e); }
-            }
         }
-        self.flush()
+        if count > 1 { std::thread::try_sleep(Duration::from_millis(1))?; }
+        Ok(())
     }
 }
