@@ -14,7 +14,7 @@ impl Endpoint {
         put16(&mut b, 18);
         put32(&mut b, self.next_request);
         put32(&mut b, self.expected_request.wrapping_sub(1));
-        put32(&mut b, self.cumulative);
+        put32(&mut b, self.retained.cumulative());
         put16(&mut b, stream);
         self.resetting = Some(stream);
         self.track(chunk(130, 0, &b), now);

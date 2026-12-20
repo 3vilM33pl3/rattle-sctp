@@ -17,7 +17,8 @@ use sctp_association as state;
 use sctp_delivery::Receiver;
 use sctp_transport as transport;
 use packet::{chunk, packet, PR, RESET};
-use sender::{Path, Record};
+use sender::{Path, Record, Slot};
+use retained::Retained;
 pub use sctp_delivery::Message;
 
 const PMDCS: u32 = 1152;
@@ -50,15 +51,17 @@ pub struct Endpoint {
     path: u16,
     inactive: u32,
     rwnd: u32,
-    cumulative: u32,
+    // The retention queue owns immutable wire DATA. Slots carry mutable
+    // loss and path information at the corresponding relative indexes.
+    retained: Retained,
+    slots: Vec<Slot>,
+    recovery: Option<u32>,
     record: Option<Record>,
-    // One timed transmission at a time. Control and DATA never compete.
+    // T1, T2, reset and FORWARD TSN use the control timer. DATA uses per-path T3.
     flight: Vec<u8>,
     sent_at: u64,
     due: u64,
     retries: u32,
-    // RFC 9260 §6.3.1 C5. Liveness resets retries, never RTT ambiguity.
-    retransmitted: bool,
     next_request: u32,
     expected_request: u32,
     resetting: Option<u16>,
@@ -89,8 +92,9 @@ impl Endpoint {
             local, peer, streams, local_tag: tag, peer_tag: 0, initial, key, paths,
             control: state::Machine::new(), terminal: false, failed: false, extensions: 0,
             rx: Receiver::new(0, 0), outbound: Vec::new(), outbox: Vec::new(),
-            path: 0, inactive: 0, rwnd: 0, cumulative: initial.wrapping_sub(1),
-            record: None, flight: Vec::new(), sent_at: 0, due: 0, retries: 0, retransmitted: false,
+            path: 0, inactive: 0, rwnd: 0, retained: Retained::new(initial.wrapping_sub(1)),
+            slots: Vec::new(), recovery: None,
+            record: None, flight: Vec::new(), sent_at: 0, due: 0, retries: 0,
             next_request: initial, expected_request: 0, resetting: None,
             last_response: None, deferred: None,
         }
@@ -100,7 +104,12 @@ impl Endpoint {
     pub fn established(&self) -> bool { self.state() == state::ESTABLISHED }
     pub fn finished(&self) -> bool { self.terminal }
     pub fn failed(&self) -> bool { self.failed }
-    pub fn busy(&self) -> bool { self.record.is_some() || self.resetting.is_some() }
+    pub fn busy(&self) -> bool {
+        self.retained.busy(self.record.is_some(), self.resetting.is_some())
+    }
+
+    /// Includes gap-acknowledged DATA that could still be reneged on.
+    pub fn unconfirmed_chunks(&self) -> usize { self.retained.len() }
     pub fn path(&self) -> u16 { self.path }
     pub fn outbound_streams(&self) -> u16 { self.outbound.len() as u16 }
     pub fn inbound_streams(&self) -> u16 { self.rx.streams() }
@@ -129,7 +138,6 @@ impl Endpoint {
 
     fn track(&mut self, chunks: Vec<u8>, now: u64) {
         self.flight = chunks;
-        self.retransmitted = false;
         self.retries = 0;
         self.transmit(now);
     }
@@ -154,14 +162,19 @@ impl Endpoint {
         self.record = None;
         self.resetting = None;
         self.deferred = None;
-        if failed { self.outbox.clear(); }
+        if failed {
+            self.outbox.clear();
+            self.retained = Retained::new(self.retained.cumulative());
+            self.slots.clear();
+        } else {
+            assert!(self.retained.len() == 0);
+        }
     }
 
     /// Initiate an orderly close. Already accepted records drain first.
     pub fn shutdown(&mut self, now: u64) -> bool {
         if !self.established() { return false; }
-        let busy = self.busy();
-        self.control.local(state::CLOSE, busy);
+        self.retained.close(&mut self.control, self.record.is_some(), self.resetting.is_some());
         self.drive_close(now);
         true
     }

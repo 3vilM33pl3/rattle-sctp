@@ -10,6 +10,7 @@ rattle_library(
         "//library/sctp_transport",
         "//library/sctp_control",
         "//library/sctp_window",
+        "//library/sctp_exchange",
         "//library/std",
     ],
 )

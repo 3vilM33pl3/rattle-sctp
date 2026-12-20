@@ -14,7 +14,7 @@ impl Endpoint {
         let Some(d) = sctp::parse_data(c) else { return };
         if let Some((_, barrier, stream)) = self.deferred {
             // Hold new SSNs behind the barrier by withholding their ACK. Our
-            // single-flight peer waits for the reset response before sending.
+            // peer waits for the reset response before sending.
             if stream == d.stream && sctp::tsn_before(barrier, d.tsn) { return; }
         }
         let duplicate = if self.rx.duplicate(d.tsn) { Some(d.tsn) } else { None };
@@ -36,7 +36,7 @@ impl Endpoint {
             8 => state::SHUTDOWN_ACK,
             _ => state::SHUTDOWN_COMPLETE,
         };
-        if c[0] == 7 && !self.acknowledge(word(c, 4), self.rwnd, now) { return; }
+        if c[0] == 7 && !self.acknowledge(word(c, 4), None, &[], now) { return; }
         let busy = self.busy();
         self.control.network(event, busy, tag,
                                     self.local_tag, self.peer_tag, reflected, false);
@@ -89,8 +89,9 @@ impl Endpoint {
                 }
                 7 | 8 | 14 => self.on_close(c, tag, reflected, path, now),
                 0 => self.on_data(&bytes[offset..end], path, now),
-                3 => if self.state() >= state::ESTABLISHED && short(c,12) == 0 {
-                    self.acknowledge(word(c,4), word(c,8), now);
+                3 => if self.state() >= state::ESTABLISHED {
+                    let end = 16 + 4 * short(c,12) as usize;
+                    self.acknowledge(word(c,4), Some(word(c,8)), &c[16..end], now);
                 },
                 4 => if self.state() >= state::ESTABLISHED {
                     self.emit(path, self.peer_tag, &chunk(5, 0, &c[4..]));

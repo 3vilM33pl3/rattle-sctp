@@ -87,13 +87,18 @@ fn fragmentation_wrap_and_draining_shutdown() {
     assert!(a.shutdown(6));
     assert!(!a.send(7,1,9,false,None,b"refused"));
     let mut t = 8;
+    let mut expected = 0xffffffffu32;
     while a.busy() {
         assert!(a.state() == state::SHUTDOWN_PENDING && t < 100);
-        deliver(&mut a,&mut b,t);
+        let d = a.take_packet().unwrap();
+        assert!(word(&d.bytes,16) == expected);
+        b.input(&d.bytes,d.path,t);
+        assert!(b.rx.cumulative() == expected);
+        expected = expected.wrapping_add(1);
         deliver(&mut b,&mut a,t+1);
         t += 2;
     }
-    assert!(a.state() == state::SHUTDOWN_SENT && b.rx.cumulative() == 13);
+    assert!(a.state() == state::SHUTDOWN_SENT && expected >= 14 && a.unconfirmed_chunks() == 0);
     let record = b.pop().unwrap();
     assert!(record.payload == payload && record.stream == 2 && record.ppid == 0x01020304);
     deliver(&mut a,&mut b,t);
@@ -273,4 +278,90 @@ fn retained_data_survives_wrap_and_rejected_ack() {
     assert!(q.retire(0xffffffff) && q.len() == 1);
     assert!(q.replay(0).unwrap() == last.as_slice() && q.next() == 1);
     assert!(q.retire(0) && q.cumulative() == 0 && !q.busy(false,false));
+}
+
+#[test]
+fn three_distinct_reports_repair_one_hole_before_t3() {
+    let (mut a,mut b) = connected();
+    let bytes = vec![37u8;4096];
+    assert!(a.send(5,1,91,false,None,&bytes));
+    assert!(a.unconfirmed_chunks() == 4);
+    let lost = a.take_packet().unwrap();
+    assert!(a.shutdown(6));
+    for i in 0..3 {
+        deliver(&mut a,&mut b,7+i*2);
+        let d = b.take_packet().unwrap();
+        assert!(short(&d.bytes,28) == 2 && short(&d.bytes,30) == 2+i as u16);
+        for _ in 0..5 { a.input(&d.bytes,d.path,8+i*2); }
+        assert!(a.state() == state::SHUTDOWN_PENDING && a.unconfirmed_chunks() == 4);
+        assert!(a.outbox.len() == if i == 2 { 1 } else { 2-i as usize });
+        assert!(b.pop().is_none());
+    }
+    assert!(a.recovery == Some(2));
+    let repair = a.take_packet().unwrap();
+    assert!(repair.bytes == lost.bytes && repair.path == lost.path);
+    b.input(&repair.bytes,0,13);
+    deliver(&mut b,&mut a,14);
+    assert!(a.state() == state::SHUTDOWN_SENT && a.recovery.is_none());
+    b.input(&lost.bytes,0,15);
+    assert!(b.pop().unwrap().payload == bytes && b.pop().is_none());
+}
+
+#[test]
+fn invalid_gap_cannot_commit_a_valid_prefix_or_change_credit() {
+    let (mut a,_) = connected();
+    assert!(a.send(5,0,55,false,None,&vec![3;4096]));
+    let credit = a.rwnd;
+    for bad in [&[(1u16,1u16)],&[(3,4)],&[(1,4)]] {
+        a.input(&packet(200,100,11,&sack(0xffffffff,0,bad,None)),0,6);
+        assert!(a.rwnd == credit && a.unconfirmed_chunks() == 4);
+    }
+    a.input(&packet(200,100,11,&sack(0xffffffff,100,&[(2,3)],None)),0,7);
+    assert!(a.rwnd == 100 && a.unconfirmed_chunks() == 3);
+    a.input(&packet(200,100,11,&sack(0xfffffffe,0,&[],None)),0,8);
+    assert!(a.rwnd == 100 && a.unconfirmed_chunks() == 3);
+}
+
+#[test]
+fn withdrawn_gap_becomes_retransmittable() {
+    let (mut a,_) = connected();
+    assert!(a.send(5,1,55,false,None,&vec![9;2400]));
+    let first = a.take_packet().unwrap();
+    let middle = a.take_packet().unwrap();
+    a.take_packet().unwrap();
+    a.input(&packet(200,100,11,&sack(0xfffffffe,5000,&[(2,3)],None)),0,6);
+    a.input(&packet(200,100,11,&sack(0xfffffffe,5000,&[(3,3)],None)),0,7);
+    a.tick(1005);
+    assert!(a.take_packet().unwrap().bytes == first.bytes);
+    assert!(a.take_packet().unwrap().bytes == middle.bytes);
+    assert!(a.take_packet().is_none() && a.unconfirmed_chunks() == 3);
+}
+
+#[test]
+fn every_four_fragment_arrival_order_and_duplicate() {
+    for i in 0..4 {
+        for j in 0..4 {
+            if j == i { continue; }
+            for k in 0..4 {
+                if k == i || k == j { continue; }
+                let (mut a,mut b) = connected();
+                let mut bytes = Vec::new();
+                for x in 0..4096 { bytes.push((x%251) as u8); }
+                assert!(a.send(5,2,17,false,None,&bytes));
+                let mut frames = Vec::new();
+                for _ in 0..4 { frames.push(a.take_packet().unwrap()); }
+                for index in [i,j,k,6-i-j-k] {
+                    let d: &super::Datagram = &frames[index];
+                    assert!(b.pop().is_none());
+                    b.input(&d.bytes,0,6);
+                    b.input(&d.bytes,0,7);
+                }
+                // Newest SACK first, then old reports, all crossing TSN zero.
+                while let Some(d) = b.outbox.pop() { a.input(&d.bytes,0,8); }
+                assert!(!a.busy() && a.unconfirmed_chunks() == 0);
+                let m = b.pop().unwrap();
+                assert!(m.payload == bytes && m.sequence == Some(0) && b.pop().is_none());
+            }
+        }
+    }
 }
