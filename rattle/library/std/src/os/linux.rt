@@ -4378,6 +4378,546 @@ pub fn setsockopt_sndtimeo(number_1: u32, number_2: u32, number_3: u32, bytes_4:
 
 #[partial]
 #[unconfined]
+pub fn setsockopt_sctp_rtoinfo(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_rtoinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_rtoinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_rtoinfo") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_rtoinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_rtoinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_rtoinfo(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_initmsg(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_initmsg" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_initmsg" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_initmsg") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_initmsg" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_initmsg" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_initmsg(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_nodelay(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_nodelay" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_nodelay" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_nodelay") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_nodelay" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_nodelay" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_nodelay(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_autoclose(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_autoclose" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_autoclose" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_autoclose") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_autoclose" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_autoclose" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_autoclose(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_set_peer_primary_addr(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_set_peer_primary_addr" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_set_peer_primary_addr" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_set_peer_primary_addr") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_set_peer_primary_addr" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_set_peer_primary_addr" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_set_peer_primary_addr(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_primary_addr(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_primary_addr" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_primary_addr" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_primary_addr") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_primary_addr" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_primary_addr" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_primary_addr(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_event(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_event" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_event" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_event") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_event" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_event" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_event(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_maxseg(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_maxseg" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_maxseg" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_maxseg") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_maxseg" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_maxseg" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_maxseg(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_delayed_sack(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_delayed_sack" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_delayed_sack" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_delayed_sack") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_delayed_sack" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_delayed_sack" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_delayed_sack(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_fragment_interleave(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_fragment_interleave" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_fragment_interleave" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_fragment_interleave") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_fragment_interleave" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_fragment_interleave" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_fragment_interleave(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_max_burst(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_max_burst" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_max_burst" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_max_burst") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_max_burst" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_max_burst" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_max_burst(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_auth_chunk(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_auth_chunk" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_auth_chunk" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_auth_chunk") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_auth_chunk" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_auth_chunk" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_auth_chunk(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_auth_key(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_auth_key" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_auth_key" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_auth_key") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_auth_key" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_auth_key" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_auth_key(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_auth_active_key(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_auth_active_key" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_auth_active_key" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_auth_active_key") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_auth_active_key" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_auth_active_key" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_auth_active_key(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_auth_delete_key(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_auth_delete_key" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_auth_delete_key" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_auth_delete_key") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_auth_delete_key" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_auth_delete_key" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_auth_delete_key(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_recvrcvinfo(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_recvrcvinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_recvrcvinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_recvrcvinfo") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_recvrcvinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_recvrcvinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_recvrcvinfo(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_recvnxtinfo(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_recvnxtinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_recvnxtinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_recvnxtinfo") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_recvnxtinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_recvnxtinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_recvnxtinfo(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_default_sndinfo(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_default_sndinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_default_sndinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_default_sndinfo") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_default_sndinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_default_sndinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_default_sndinfo(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_bindx_add(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_bindx_add" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_bindx_add" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_bindx_add") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_bindx_add" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_bindx_add" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_bindx_add(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_bindx_remove(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_bindx_remove" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_bindx_remove" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_bindx_remove") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_bindx_remove" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_bindx_remove" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_bindx_remove(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_connectx_old(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_connectx_old" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_connectx_old" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_connectx_old") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_connectx_old" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_connectx_old" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_connectx_old(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_default_prinfo(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_default_prinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_default_prinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_default_prinfo") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_default_prinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_default_prinfo" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_default_prinfo(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_enable_stream_reset(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_enable_stream_reset" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_enable_stream_reset" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_enable_stream_reset") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_enable_stream_reset" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_enable_stream_reset" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_enable_stream_reset(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_reset_streams(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_reset_streams" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_reset_streams" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_reset_streams") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_reset_streams" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_reset_streams" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_reset_streams(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_add_streams(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_add_streams" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_add_streams" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_add_streams") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_add_streams" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_add_streams" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_add_streams(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_stream_scheduler(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_stream_scheduler" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_stream_scheduler" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_stream_scheduler") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_stream_scheduler" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_stream_scheduler" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_stream_scheduler(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
+pub fn setsockopt_sctp_stream_scheduler_value(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
+    requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
+    requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
+    requires may_pass { specs.linux.may_pass "setsockopt_sctp_stream_scheduler_value" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] ≡ true }
+    ensures { specs.linux.Made (specs.linux.request "setsockopt_sctp_stream_scheduler_value" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) [] result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. call_named "setsockopt_sctp_stream_scheduler_value") this-clauses run }
+
+    always io { specs.io.Own (specs.linux.Appends (specs.linux.request "setsockopt_sctp_stream_scheduler_value" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old) io.log }
+    ensures io {
+        (it : specs.linux.Appends (specs.linux.request "setsockopt_sctp_stream_scheduler_value" [ number_1, number_2, number_3, specs.linux.flag bytes_4, number_5 ] (specs.linux.if_any bytes_4 (λ it. it.now))) io.old io.new)
+        × specs.linux.Gave it.call [] result
+    }
+{
+    let bytes_4_start = match bytes_4 { Some(it) => it.as_ptr(), None => 0 as *const u8 };
+    unsafe { raw::setsockopt_sctp_stream_scheduler_value(number_1, number_2, number_3, bytes_4_start, number_5) }
+}
+
+#[partial]
+#[unconfined]
 pub fn setsockopt_nodelay(number_1: u32, number_2: u32, number_3: u32, bytes_4: Option<&[u8]>, number_5: u32) -> isize
     requires bytes_4_not_empty { elim bytes_4 [ Some _ ↦ 0 < number_5 | None ↦ number_5 ≡ 0 ] }
     requires bytes_4 { elim bytes_4 [ Some it ↦ length it.now ≡ number_5 | None ↦ ⊤ ] }
@@ -6428,6 +6968,87 @@ mod raw {
 
     #[system_call = "setsockopt_sndtimeo"]
     pub unsafe fn setsockopt_sndtimeo(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_rtoinfo"]
+    pub unsafe fn setsockopt_sctp_rtoinfo(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_initmsg"]
+    pub unsafe fn setsockopt_sctp_initmsg(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_nodelay"]
+    pub unsafe fn setsockopt_sctp_nodelay(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_autoclose"]
+    pub unsafe fn setsockopt_sctp_autoclose(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_set_peer_primary_addr"]
+    pub unsafe fn setsockopt_sctp_set_peer_primary_addr(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_primary_addr"]
+    pub unsafe fn setsockopt_sctp_primary_addr(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_event"]
+    pub unsafe fn setsockopt_sctp_event(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_maxseg"]
+    pub unsafe fn setsockopt_sctp_maxseg(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_delayed_sack"]
+    pub unsafe fn setsockopt_sctp_delayed_sack(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_fragment_interleave"]
+    pub unsafe fn setsockopt_sctp_fragment_interleave(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_max_burst"]
+    pub unsafe fn setsockopt_sctp_max_burst(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_auth_chunk"]
+    pub unsafe fn setsockopt_sctp_auth_chunk(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_auth_key"]
+    pub unsafe fn setsockopt_sctp_auth_key(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_auth_active_key"]
+    pub unsafe fn setsockopt_sctp_auth_active_key(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_auth_delete_key"]
+    pub unsafe fn setsockopt_sctp_auth_delete_key(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_recvrcvinfo"]
+    pub unsafe fn setsockopt_sctp_recvrcvinfo(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_recvnxtinfo"]
+    pub unsafe fn setsockopt_sctp_recvnxtinfo(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_default_sndinfo"]
+    pub unsafe fn setsockopt_sctp_default_sndinfo(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_bindx_add"]
+    pub unsafe fn setsockopt_sctp_bindx_add(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_bindx_remove"]
+    pub unsafe fn setsockopt_sctp_bindx_remove(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_connectx_old"]
+    pub unsafe fn setsockopt_sctp_connectx_old(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_default_prinfo"]
+    pub unsafe fn setsockopt_sctp_default_prinfo(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_enable_stream_reset"]
+    pub unsafe fn setsockopt_sctp_enable_stream_reset(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_reset_streams"]
+    pub unsafe fn setsockopt_sctp_reset_streams(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_add_streams"]
+    pub unsafe fn setsockopt_sctp_add_streams(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_stream_scheduler"]
+    pub unsafe fn setsockopt_sctp_stream_scheduler(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
+
+    #[system_call = "setsockopt_sctp_stream_scheduler_value"]
+    pub unsafe fn setsockopt_sctp_stream_scheduler_value(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
 
     #[system_call = "setsockopt_nodelay"]
     pub unsafe fn setsockopt_nodelay(number_1: u32, number_2: u32, number_3: u32, bytes_4: *const u8, number_5: u32) -> isize;
