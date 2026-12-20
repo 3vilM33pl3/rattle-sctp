@@ -1,0 +1,47 @@
+-- Decisions common to active and passive associations. Lengths include headers but exclude padding.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌%◌, ◌≤◌, ◌^◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, true, false, ◌&&◌
+from std.Path use refl, ◌≡◌
+
+-- RFC 9260 §§3.3.2, 3.3.3 and 5.1. The initial window is at least 1500.
+abbrev pub offer : ℕ → ℕ → ℕ → ℕ → Bool
+offer tag window outgoing incoming =
+    ltb 0 tag && leb 1500 window && ltb 0 outgoing && ltb 0 incoming
+
+-- RFC 9260 §3.3.4. Each Gap Ack Block and Duplicate TSN takes four bytes.
+abbrev pub sack : ℕ → ℕ → ℕ → Bool
+sack size gaps duplicates = eqb size (16 + 4 * (gaps + duplicates))
+
+-- RFC 9260 §§5.1.3, 5.1.5. Freshness also rejects timestamps after the observation.
+abbrev pub accepts : Bool → ℕ → ℕ → ℕ → Bool
+accepts authenticated issued now life = authenticated && leb issued now && leb (now - issued) life
+
+pub no_forged_cookie : (issued now life : ℕ) → accepts false issued now life ≡ false
+no_forged_cookie issued now life = refl
+
+pub fresh_cookie : (issued now life : ℕ) → (valid : Bool) →
+    accepts valid issued now life ≡ true → (valid ≡ true) × (issued ≤ now) × (now ≤ issued + life)
+fresh_cookie issued now life valid accepted = grind
+
+-- RFC 6525 §5.2.2, RFC 9260 §1.6. The reset barrier must not lie ahead
+-- of the cumulative TSN. The exact half-range has no defined ordering.
+abbrev pub covered : ℕ → ℕ → Bool
+covered cumulative barrier = ltb ((cumulative + 2 ^ 32 - barrier) % 2 ^ 32) (2 ^ 31)
+
+abbrev pub reset : Bool → ℕ → ℕ → ℕ → ℕ → Bool
+reset negotiated expected request cumulative barrier =
+    negotiated && eqb expected request && covered cumulative barrier
+
+pub reset_barrier : (expected request cumulative barrier : ℕ) → (enabled : Bool) →
+    reset enabled expected request cumulative barrier ≡ true →
+    (enabled ≡ true) × (expected ≡ request) × (covered cumulative barrier ≡ true)
+reset_barrier expected request cumulative barrier enabled accepted = grind
+
+-- RFC 3758 §§3.4–3.5. Never abandon reliable data, including at a zero timestamp.
+abbrev pub abandon : Bool → Bool → ℕ → ℕ → Bool
+abandon negotiated limited expires now = negotiated && limited && leb expires now
+
+pub reliable : (negotiated : Bool) (expires now : ℕ) → abandon negotiated false expires now ≡ false
+reliable true expires now = refl
+reliable false expires now = refl

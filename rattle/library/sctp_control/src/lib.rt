@@ -1,0 +1,77 @@
+//! RFC 9260 validation shared by the user-space packet handlers.
+#[total]
+pub fn valid_offer(tag: u32, window: u32, outgoing: u16, incoming: u16) -> bool
+    ensures { result ≡ specs.offer tag window outgoing incoming }
+{
+    tag != 0 && window >= 1500 && outgoing != 0 && incoming != 0
+}
+
+/// RFC 9260 §5.1. Never negotiate more streams than either side offered.
+#[total]
+pub fn negotiate(outgoing: u16, peer_incoming: u16) -> u16
+    ensures { result ≡ min outgoing peer_incoming }
+{
+    if outgoing < peer_incoming { outgoing } else { peer_incoming }
+}
+
+#[total]
+pub fn valid_sack(size: u16, gaps: u16, duplicates: u16) -> bool
+    ensures { result ≡ specs.sack size gaps duplicates }
+    ensures bounds { result ≡ true → (16 ≤ size) × (16 + 4 * gaps ≤ size) }
+{
+    size as u32 == 16 + 4 * (gaps as u32 + duplicates as u32)
+}
+
+/// RFC 9260 §§5.1.3, 5.1.5. MAC verification is the caller's responsibility.
+#[total]
+pub fn accept_cookie(authenticated: bool, issued: u64, now: u64, life: u32) -> bool
+    ensures { result ≡ specs.accepts authenticated issued now life }
+{
+    authenticated && issued <= now && now - issued <= life as u64
+}
+
+#[total]
+pub fn reset_ready(enabled: bool, expected: u32, request: u32, cumulative: u32, barrier: u32) -> bool
+    ensures { result ≡ specs.reset enabled expected request cumulative barrier }
+{
+    enabled && expected == request && cumulative.wrapping_sub(barrier) < 0x80000000
+}
+
+#[total]
+pub fn abandon(negotiated: bool, limited: bool, expires: u64, now: u64) -> bool
+    ensures { result ≡ specs.abandon negotiated limited expires now }
+{
+    negotiated && limited && expires <= now
+}
+
+/// RFC 9260 §6.9. A positive fragment advances the cursor without crossing the record.
+#[total]
+pub fn fragment_size(left: u32, capacity: u32, window: u32) -> u32
+    ensures size { result ≡ min left (min capacity window) }
+    ensures progress { 0 < left → 0 < capacity → 0 < window → (0 < result) × (left - result < left) }
+{
+    let limit = if capacity < window { capacity } else { window };
+    if left < limit { left } else { limit }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn gates() {
+        assert!(!valid_offer(1, 1499, 1, 1));
+        assert!(valid_offer(1, 1500, 1, 1));
+        assert!(!valid_sack(16, 65535, 1));
+        assert!(valid_sack(28, 2, 1));
+        assert!(!accept_cookie(false, 4, 5, 3));
+        assert!(!accept_cookie(true, 4, 3, 3));
+        assert!(accept_cookie(true, 4, 7, 3));
+        assert!(!accept_cookie(true, 4, 8, 3));
+        assert!(reset_ready(true, 8, 8, 0, 0xffffffff));
+        assert!(!reset_ready(true, 8, 8, 0xffffffff, 0));
+        assert!(!reset_ready(true, 8, 8, 0, 0x80000000));
+        assert!(!abandon(true, false, 0, 99));
+        assert!(abandon(true, true, 99, 99));
+        assert_eq!(fragment_size(8, 4, 3), 3);
+    }
+}
