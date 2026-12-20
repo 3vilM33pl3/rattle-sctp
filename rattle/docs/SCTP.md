@@ -1,11 +1,12 @@
 # SCTP in this Rattle fork
 
-This is experimental SCTP support for x86-64 Linux. It has two layers.
+This fork provides experimental SCTP support for x86-64 Linux. Choose the native socket API or drive an association in Rattle.
 
 * [`library/sctp`](../library/sctp) contains wire-format helpers and associated contracts from [RFC 9260](https://www.rfc-editor.org/rfc/rfc9260). These cover header and chunk parsing, DATA flags, serial-number helpers, and CRC32C packet checksums.
 * [`library/std/src/net/sctp.rt`](../library/std/src/net/sctp.rt) and its `sctp/` modules expose native Linux one-to-one and one-to-many endpoints, record boundaries, notifications, multihoming, and selected socket options from [RFC 6458](https://www.rfc-editor.org/rfc/rfc6458). The SCTP state machine, congestion control, retransmission, and association management remain in the Linux kernel.
+* [`library/sctp_engine`](../library/sctp_engine) runs the association in user space. Use `Endpoint` for packet-by-packet control or `UdpAssociation` for a polled UDP socket. The [engine guide](SCTP_ENGINE.md) covers setup, protocol proofs, progress assumptions and resource limits.
 
-The implementation is a fork-side adaptation of [3vilM33pl3/rust-sctp at `b81351507`](https://github.com/3vilM33pl3/rust-sctp/commit/b81351507). The interop fixture compares a Rattle endpoint against the supplied stage-1 Rust peer. That peer is not an independent SCTP stack.
+The native socket API adapts [3vilM33pl3/rust-sctp at `b81351507`](https://github.com/3vilM33pl3/rust-sctp/commit/b81351507). The native interoperation fixture uses Linux SCTP on both sides. The engine fixture pairs Rattle’s user-space implementation with Linux SCTP peers written in Rust and Go.
 
 ## Bootstrap from scratch
 
@@ -20,25 +21,26 @@ This is the normal source bootstrap and can take hours. If an existing `rattle/b
 
 ## Build
 
-From `rattle`, build the SCTP and standard-library crates with:
+From `rattle`, build the wire helpers, native socket API and user-space engine together.
 
 ```sh
-bazel build //library/sctp //library/std
+bazel build --define checked=off //library/sctp //library/std //library/sctp_engine
 ```
 
 ## Tests
 
-Use these commands from `rattle` after bootstrapping:
+Run these tests from `rattle` after bootstrapping.
 
 ```sh
 bazel test --define checked=off //library/sctp:sctp_test
+bazel test --define checked=off //library/sctp_engine:sctp_engine_test
 bazel test --define checked=off //tests/library/net:sctp_loopback_test
 bazel test --define checked=off //library/std/tests/sctp_options:sctp_options_test
 bazel test --define checked=off //compiler/backend/refinement/linux:linux_test
 bazel test --define checked=off //compiler/backend/refinement/linux/tests:linux_tests_test
 ```
 
-The loopback tests cover one-to-one and one-to-many associations, IPv4/IPv6, record boundaries, shutdown notifications, multihoming, and selected option behavior. `sctp_options` exercises option layouts and rejects oversized variable-length inputs. The test definitions require Linux SCTP and loopback access.
+The [engine tests](SCTP_ENGINE.md#run-the-engine) simulate loss and reordering in memory without a Linux SCTP listener. The native loopback tests require Linux SCTP and loopback access. They cover one-to-one and one-to-many associations, IPv4/IPv6, record boundaries, shutdown notifications, multihoming, and selected option behavior. `sctp_options` exercises option layouts and rejects oversized variable-length inputs.
 
 The unified entry point runs the wire-model checks, Linux request checks, local library builds, and the grouped test targets above.
 
@@ -46,13 +48,14 @@ The unified entry point runs the wire-model checks, Linux request checks, local 
 tests/library/net/check-sctp.sh
 tests/library/net/check-sctp.sh --udp
 tests/library/net/check-sctp.sh --rust-stage1 /path/to/rust-sctp/build/host/stage1
+tests/library/net/check-sctp.sh --udp --rust-stage1 /path/to/rust-sctp/build/host/stage1 --go-root /path/to/go-sctp
 ```
 
-Pass `--udp` to run the private-network-namespace UDP encapsulation fixture. Pass `--rust-stage1 PATH` to compile and run the Rust interoperation peer with `PATH/bin/rustc`. The two options can be used together.
+Pass `--udp` to run the native UDP encapsulation fixture in a private network namespace. Pass `--rust-stage1 PATH` to build and run the native Rust interoperation peer with `PATH/bin/rustc`. Supplying both `--rust-stage1` and `--go-root` adds [live engine exchanges](SCTP_ENGINE.md#run-the-engine) with the Rust and Go peers.
 
-The entry point uses Bazel's `--define checked=off` so these targets use local checking instead of taking release proofs. It uses `--nocache_test_results` so the test actions run again instead of reusing cached test results.
+The entry point uses Bazel's `--define checked=off` for local checking and `--nocache_test_results` to rerun the test actions.
 
-For cross-compiler interoperation, first build the referenced rust-sctp fork and pass its stage-1 directory.
+To run only the native Rust fixture, first build the referenced rust-sctp fork and pass its stage-1 directory.
 
 ```sh
 tests/library/net/sctp_interop/run.sh \
@@ -79,7 +82,7 @@ This command checks the model in `specs/`. It does not establish correctness of 
 
 ## Proof to RFC map
 
-These pointers identify the local model, contracts, and proof files for selected RFC sections. They do not establish overall RFC conformance.
+For association establishment, delivery, retransmission, shutdown and extensions, see the [engine proof map](SCTP_ENGINE.md#what-the-proofs-cover). The table below covers wire helpers and native sockets. Some rows point to runtime tests. These checks cover selected properties and leave overall RFC conformance open.
 
 | RFC section | Rattle source | Model or proof pointer |
 |---|---|---|
@@ -92,9 +95,9 @@ These pointers identify the local model, contracts, and proof files for selected
 | [RFC 6458 §8.1.9](https://www.rfc-editor.org/rfc/rfc6458#section-8.1.9) and [§8.3.1](https://www.rfc-editor.org/rfc/rfc6458#section-8.3.1) | [`set_primary_addr` and `set_peer_primary_addr`](../library/std/src/net/sctp/options.rt#L317) with [`primary`](../library/std/src/net/sctp/options/encoding.rt#L107) | [`Sctp.antt`](../library/std/proofs/Sctp.antt#L1) |
 | [RFC 6951 §5](https://www.rfc-editor.org/rfc/rfc6951#section-5) | [`set_remote_udp_encaps_port`](../library/std/src/net/sctp/options.rt#L255) with [`udp_port`](../library/std/src/net/sctp/options/encoding.rt#L120) | [`Sctp.antt`](../library/std/proofs/Sctp.antt#L20) and [`sctp_udp`](../tests/library/net/sctp_udp/src/main.rt#L9) |
 
-## Small example
+## Native socket example
 
-The standard-library endpoint API is intentionally close to the existing TCP-style API:
+This example sends one record over a local one-to-one association.
 
 ```rattle
 #![dialect(Rust)]
@@ -115,16 +118,14 @@ fn main() -> io::Result<()> {
 
 For message metadata, set a default [`SctpSendInfo`](../library/std/src/net/sctp/options.rt) on an endpoint. Its `ppid` field is supplied in host order and encoded to Linux's wire order by the wrapper. The current receive API reports record flags and notifications, but does not return receive control-message metadata.
 
-## Scope and assumptions
+## Native API scope and assumptions
 
-This is not a complete SCTP protocol implementation or a full protocol proof. The wire crate contains local arithmetic and bounds contracts for the helpers it contains. The kernel-backed layer relies on foreign Linux calls and on the kernel's SCTP implementation. Kernel ABI layouts, socket-option numbers, native byte order, address encoding, scheduler behavior, and the host's SCTP configuration are external assumptions and are not checked by Rattle at runtime.
+The wire crate contains local arithmetic and bounds contracts for the helpers it contains. The kernel-backed layer relies on foreign Linux calls and on the kernel's SCTP implementation. Kernel ABI layouts, socket-option numbers, native byte order, address encoding, scheduler behavior, and the host's SCTP configuration are external assumptions and are not checked by Rattle at runtime.
 
-The main boundaries are as follows.
-
-* Linux SCTP is a hard dependency. UDP encapsulation is opt-in through RFC 6951. There is no automatic user-space fallback and no user-space SCTP implementation in this fork.
+* Native sockets require Linux SCTP. UDP encapsulation is opt-in under RFC 6951. Applications select the [user-space engine](SCTP_ENGINE.md) explicitly. Native sockets never switch backends automatically.
 * The receive path currently does not expose SCTP receive control messages, including `SCTP_RCVINFO`. The public send path has no per-send ancillary-info API. Use endpoint defaults where supported.
 * Requesting data-I/O metadata can therefore make Linux set `MSG_CTRUNC`. The receive API exposes the control-truncated flag but cannot recover the omitted cmsg.
 * The exposed options are a selected Linux and [RFC 6458](https://www.rfc-editor.org/rfc/rfc6458) surface. They include partial-reliability policies from [RFC 3758](https://www.rfc-editor.org/rfc/rfc3758) and [RFC 7496](https://www.rfc-editor.org/rfc/rfc7496), stream scheduling from [RFC 8260](https://www.rfc-editor.org/rfc/rfc8260), and AUTH key setup from [RFC 4895](https://www.rfc-editor.org/rfc/rfc4895). Unsupported options and platform variants are outside this implementation.
 * SCTP serial-number reasoning follows [RFC 1982](https://www.rfc-editor.org/rfc/rfc1982). The repository does not provide a proof of the complete SCTP protocol, Linux's implementation, or end-to-end network behavior.
 
-Treat these targets as research-preview experiments on a trusted, suitably configured Linux host, not as a portable or security-audited SCTP stack.
+Use these research-preview targets only on a trusted, suitably configured Linux host.
