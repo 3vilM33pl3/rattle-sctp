@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+use std::io::{self, Read, Write};
+use std::net::{
+    SctpEventMask, SctpInitOptions, SctpListener, SctpMultiAddr, SctpNotification,
+    SctpSendInfo, SctpSocket, SctpStream, Shutdown, SocketAddr,
+};
+use std::time::Duration;
+
+fn association(host: &str) -> io::Result<()> {
+    let listener = SctpListener::bind((host, 0))?;
+    let addr = listener.local_addr()?;
+    assert!(addr.port() != 0);
+    let client = SctpStream::connect_with_init_options(addr, SctpInitOptions {
+        num_ostreams: 3, max_instreams: 2, max_attempts: 3, max_init_timeout: 1000,
+    })?;
+    let (mut server, peer) = listener.accept()?;
+    assert!(peer == client.local_addr()? && client.peer_addr()? == addr);
+    let timeout = Some(Duration::from_secs(3));
+    server.set_read_timeout(timeout)?;
+    client.set_read_timeout(timeout)?;
+    client.set_nodelay(true)?;
+    client.set_default_send_info(SctpSendInfo { stream: 1, ppid: 42, ..Default::default() })?;
+
+    // RFC 6458 §4.1.8. Short reads expose the end of *each* record.
+    assert!(client.send(&[]).is_err());
+    assert!(client.send(b"abcdef")? == 6);
+    assert!(client.send(b"next")? == 4);
+    let mut buf = [0; 64];
+    assert!(server.recv_message(&mut []).is_err());
+    let part = server.recv_message(&mut buf[..2])?;
+    assert!(part.len == 2 && !part.flags.end_of_record && &buf[..2] == b"ab");
+    let rest = server.recv_message(&mut buf)?;
+    assert!(rest.len == 4 && rest.flags.end_of_record && &buf[..4] == b"cdef");
+    let next = server.recv_message(&mut buf)?;
+    assert!(next.len == 4 && next.flags.end_of_record && &buf[..4] == b"next");
+    assert!(!next.flags.notification && !next.flags.truncated);
+    server.write_all(b"pong")?;
+    let mut copy = client.try_clone()?;
+    copy.read_exact(&mut buf[..4])?;
+    assert!(&buf[..4] == b"pong");
+
+    // Subscribe only after the data exchange. No queued association event can
+    // satisfy the shutdown assertion (RFC 6458 §§4.1.7, 6.1.5).
+    server.subscribe_events(SctpEventMask { shutdown: true, ..Default::default() })?;
+    client.shutdown(Shutdown::Write)?;
+    let event = server.recv_message(&mut buf)?;
+    assert!(event.flags.notification);
+    assert!(matches!(event.notification, Some(SctpNotification::Shutdown { .. })));
+    Ok(())
+}
+
+fn many(host: &str) -> io::Result<()> {
+    let server = SctpSocket::bind((host, 0))?;
+    let one = SctpSocket::bind((host, 0))?;
+    let two = SctpSocket::bind((host, 0))?;
+    let timeout = Some(Duration::from_secs(3));
+    server.set_read_timeout(timeout)?;
+    one.set_read_timeout(timeout)?;
+    two.set_read_timeout(timeout)?;
+    let mut buf = [0; 16];
+    for client in [&one, &two] {
+        assert!(client.send_to(b"hello", server.local_addr()?)? == 5);
+        let record = server.recv_message(&mut buf)?;
+        assert!(record.receive.flags.end_of_record && record.receive.len == 5);
+        assert!(&buf[..5] == b"hello");
+        let peer = record.peer_addr.unwrap();
+        assert!(peer == client.local_addr()?);
+        server.send_to(b"reply", peer)?;
+        assert!(client.recv_message(&mut buf)?.receive.len == 5 && &buf[..5] == b"reply");
+    }
+    Ok(())
+}
+
+fn multihoming() -> io::Result<()> {
+    let a: SocketAddr = "127.0.0.1:0".parse().unwrap();
+    let b: SocketAddr = "127.0.0.2:0".parse().unwrap();
+    let c: SocketAddr = "[::1]:0".parse().unwrap();
+    let d: SocketAddr = "127.0.0.2:9".parse().unwrap();
+    assert!(SctpMultiAddr::new(Vec::new()).is_err());
+    assert!(SctpMultiAddr::new(vec![a, c]).is_err());
+    assert!(SctpMultiAddr::new(vec![a, d]).is_err());
+    let listener = SctpListener::bind_multi(&SctpMultiAddr::new(vec![a, b])?)?;
+    let port = listener.local_addr()?.port();
+    let dest = SctpMultiAddr::new(vec![SocketAddr::new(a.ip(), port), SocketAddr::new(b.ip(), port)])?;
+    let stream = SctpStream::connect_multi(&dest)?;
+    let mut peer = listener.incoming().next().unwrap()?;
+    peer.set_read_timeout(Some(Duration::from_secs(3)))?;
+    stream.send(b"multi")?;
+    let mut buf = [0; 5];
+    peer.read_exact(&mut buf)?;
+    assert!(&buf == b"multi");
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
+    for host in ["127.0.0.1", "::1"] {
+        association(host)?;
+        many(host)?;
+    }
+    multihoming()?;
+    let shutdown = [5, 128, 0, 0, 12, 0, 0, 0, 1, 0, 0, 0];
+    assert!(matches!(SctpNotification::parse(&shutdown), Some(SctpNotification::Shutdown { assoc_id: 1 })));
+    for n in 0..shutdown.len() {
+        assert!(SctpNotification::parse(&shutdown[..n]).is_none());
+    }
+    Ok(())
+}

@@ -76,3 +76,12 @@ program_test(
     root = "patterns.rt",
     deps = ["//library/std"],
 )
+
+program_test(
+    name = "sctp_loopback",
+    srcs = ["sctp_loopback.rt"],
+    interpret = False,
+    loopback = True,
+    root = "sctp_loopback.rt",
+    deps = ["//library/std"],
+)
