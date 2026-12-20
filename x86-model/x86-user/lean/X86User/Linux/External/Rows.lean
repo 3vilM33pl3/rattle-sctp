@@ -482,6 +482,12 @@ def socketOptions : List (Nat × List Param) := [
   (SOL_MPTCP, [const MPTCP_INFO]), (SOL_UDP, [int]), (SOL_UDPLITE, [int]), (SOL_RAW, [int]),
   (SOL_ICMPV6, [int]), (SOL_NETLINK, [int]), (AF_VSOCK, [int])]
 
+-- Linux SCTP options with a single input buffer (RFC 6458 §§8–9).
+-- No pointer-bearing CONNECTX3 or descriptor-returning PEELOFF.
+def sctpSetOptions : List Signature :=
+  [0, 2, 3, 4, 5, 6, 127, 13, 16, 18, 20, 21, 23, 24, 25, 32, 33, 34, 100, 101, 107, 114, 118, 119, 121, 123, 124].map fun option =>
+    locking .setsockopt zero [socketFd, const 132, const option, perhaps (inSized 4), int]
+
 def options : List Signature := socketOptions.flatMap fun x => x.2.flatMap fun option => [
   locking .setsockopt zero [socketFd, const x.1, option, perhaps (inSized 4), int],
   locking .getsockopt zero [socketFd, const x.1, option, outSizedBy 4, perhaps socklen]]
@@ -836,7 +842,7 @@ def Signature.external : List Signature :=
   transfers ++ descriptors ++ storage ++ fileLocks ++ fcntls ++ terminalIoctls ++ fileIoctls
     ++ deviceIoctls ++ interfaces ++ queries ++ quotas ++ changes ++ events ++ timers ++ sockets
     ++ waits ++ signals ++ identity ++ namespaces ++ mounts ++ prctls ++ scheduling ++ memory
-    ++ systemV ++ messageQueues ++ usage ++ limits ++ keys ++ options
+    ++ systemV ++ messageQueues ++ usage ++ limits ++ keys ++ options ++ sctpSetOptions
 
 /-- The first row that covers a call with these arguments. -/
 def Signature.find (number : Sysno) (words : List U64) : Option Signature :=
