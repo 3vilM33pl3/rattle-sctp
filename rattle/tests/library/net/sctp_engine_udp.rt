@@ -3,9 +3,9 @@
 //! requiring the kernel SCTP module. Leave one destination unresponsive.
 #![dialect(Rust)]
 
-use std::io;
+use std::io::{self, ErrorKind};
 use std::net::UdpSocket;
-use sctp_engine::UdpAssociation;
+use sctp_engine::{PathState, UdpAssociation};
 
 fn exercise(local: &str, alternate: &str, lose_init: bool) -> io::Result<()> {
     let client = UdpSocket::bind((local, 0))?;
@@ -48,7 +48,127 @@ fn exercise(local: &str, alternate: &str, lose_init: bool) -> io::Result<()> {
     Ok(())
 }
 
+// RFC 6951 §5.1 recommends one local port across interfaces. A test
+// running alongside another process may find the port in use on the alias.
+fn alternate(ip: &str, port: u16) -> io::Result<UdpSocket> {
+    match UdpSocket::bind((ip,port)) {
+        Ok(socket) => Ok(socket),
+        Err(e) => if e.kind() == ErrorKind::AddrInUse {
+            UdpSocket::bind((ip,0))
+        } else { Err(e) },
+    }
+}
+
+fn invalid_paths() -> io::Result<()> {
+    let peer = UdpSocket::bind(("127.0.0.2",0))?.local_addr()?;
+    let local = UdpSocket::bind(("127.0.0.1",0))?;
+    let copy = local.try_clone()?;
+    assert!(UdpAssociation::multihomed(vec![(local,peer),(copy,peer)],5000,5001,1).is_err());
+    let wildcard = UdpSocket::bind(("0.0.0.0",0))?;
+    assert!(UdpAssociation::multihomed(vec![(wildcard,peer)],5000,5001,1).is_err());
+    let v6 = UdpSocket::bind(("::1",0))?;
+    assert!(UdpAssociation::multihomed(vec![(v6,peer)],5000,5001,1).is_err());
+    Ok(())
+}
+
+// Exercise RFC 9260 §§5.4, 6.4 and 8.2–8.3 on live loopback routes.
+// Socket clones let the fixture intercept exactly one UDP datagram at
+// the receiver. The sender observes only the absence of its SACK.
+fn multihomed_failover(mixed: bool) -> io::Result<()> {
+    let a0 = UdpSocket::bind(("127.0.0.1",0))?;
+    let b0 = UdpSocket::bind(("127.0.0.2",0))?;
+    let src0 = a0.local_addr()?;
+    let dst0 = b0.local_addr()?;
+    let a1 = alternate(if mixed { "::1" } else { "127.0.0.3" },src0.port())?;
+    let b1 = alternate(if mixed { "::1" } else { "127.0.0.4" },dst0.port())?;
+    let src1 = a1.local_addr()?;
+    let dst1 = b1.local_addr()?;
+    let original = b0.try_clone()?;
+    let retry = b1.try_clone()?;
+    let inject = a0.try_clone()?;
+    let mut a = UdpAssociation::multihomed(vec![(a0,dst0),(a1,dst1)],5010,5020,2)?;
+    let mut b = UdpAssociation::multihomed(vec![(b0,src0),(b1,src1)],5020,5010,2)?;
+    assert!(a.open());
+    while !a.endpoint().established() || !b.endpoint().established() || !b.path_active(1) {
+        assert!(a.now() < 5000);
+        a.poll()?;
+        b.poll()?;
+    }
+    assert!(a.path_confirmed(0) && a.path_confirmed(1) && b.path_confirmed(1));
+    assert!(a.primary() == 0 && a.endpoint().path() == 0);
+    assert!(a.set_path_limit(0,0) && !a.set_primary(2));
+    assert!(a.set_heartbeat(1,None) && a.set_heartbeat(1,Some(30000)));
+    assert!(a.send(1,19,false,None,b"move this record"));
+    a.poll()?;
+    let mut lost = [0u8; 2048];
+    let (n,from) = original.recv_from(&mut lost)?;
+    assert!(n > 28 && lost[12] == 0 && from == src0);
+    if !mixed {
+        // A real, valid DATA packet from a configured peer sent to the
+        // wrong local socket must not be accepted under either path ID.
+        assert_eq!(inject.send_to(&lost[..n],dst1)?,n);
+        b.poll()?;
+        assert!(b.pop().is_none());
+    }
+    let until = a.now()+5000;
+    while a.path_active(0) {
+        assert!(a.now() < until && !a.endpoint().failed());
+        a.poll()?;
+    }
+    assert!(a.endpoint().path() == 1 && a.primary() == 0 && a.path_errors(0) == Some(1));
+    let mut inactive = false;
+    while let Some(event) = a.take_path_event() {
+        if event.path == 0 && matches!(event.state, PathState::Inactive) { inactive = true; }
+    }
+    assert!(inactive && !a.set_primary(0));
+    let mut wire = [0u8; 2048];
+    let (m,other) = retry.peek_from(&mut wire)?;
+    assert!(other == src1 && wire[..m] == lost[..n]);
+    b.poll()?;
+    let moved = b.pop().unwrap();
+    assert!(moved.payload.as_slice() == b"move this record" && moved.sequence == Some(0));
+    while a.endpoint().busy() {
+        assert!(a.now() < until);
+        a.poll()?;
+        b.poll()?;
+    }
+
+    // An on-demand heartbeat and its matching echo restore the primary.
+    assert!(a.heartbeat(0));
+    a.poll()?;
+    let (size,source) = original.peek_from(&mut wire)?;
+    assert!(source == src0 && size >= 20 && wire[12] == 4);
+    while !a.path_active(0) {
+        assert!(a.now() < until);
+        b.poll()?;
+        a.poll()?;
+    }
+    let mut restored = false;
+    while let Some(event) = a.take_path_event() {
+        if event.path == 0 && matches!(event.state, PathState::Available) { restored = true; }
+    }
+    assert!(restored && a.endpoint().path() == 0 && a.path_errors(0) == Some(0));
+    assert!(a.send(1,20,false,None,b"on the primary again"));
+    a.poll()?;
+    let (size,source) = original.peek_from(&mut wire)?;
+    assert!(source == src0 && size > 28 && wire[12] == 0);
+    b.poll()?;
+    let next = b.pop().unwrap();
+    assert!(next.payload.as_slice() == b"on the primary again" && next.sequence == Some(1));
+    assert!(a.shutdown());
+    while !a.endpoint().finished() || !b.endpoint().finished() {
+        assert!(a.now() < until);
+        a.poll()?;
+        b.poll()?;
+    }
+    assert!(b.pop().is_none() && !a.endpoint().failed() && !b.endpoint().failed());
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
     exercise("127.0.0.1", "127.0.0.2", true)?;
-    exercise("::1", "::1", false)
+    exercise("::1", "::1", false)?;
+    invalid_paths()?;
+    multihomed_failover(false)?;
+    multihomed_failover(true)
 }

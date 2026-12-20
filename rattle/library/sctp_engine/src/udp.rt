@@ -2,7 +2,7 @@
 //! RFC 6951 transport. UDP port numbers are independent of inner SCTP ports.
 //! The caller supplies the allowed local/peer pairs for this association.
 //! An observed source port never silently replaces a configured path.
-use super::{Endpoint, Message, PMDCS, transport};
+use super::{Endpoint, Message, PMDCS, PathEvent, transport};
 use std::io::{self, Error, ErrorKind};
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
@@ -28,6 +28,8 @@ impl UdpAssociation {
     /// RFC 6951 §§5.1 and 5.3. Each entry pairs a bound local address with
     /// the remote UDP encapsulation address. Use the same local UDP port
     /// on each interface when possible. IPv4 and IPv6 may coexist.
+    /// Concrete local IPs are advertised during the handshake. The peer
+    /// list stays fixed even if other addresses appear in INIT parameters.
     pub fn multihomed(paths: Vec<(UdpSocket,SocketAddr)>, local_port: u16,
                       peer_port: u16, streams: u16) -> io::Result<Self> {
         if paths.is_empty() || paths.len() > 16 { return Err(Error::from(ErrorKind::InvalidInput)); }
@@ -54,7 +56,7 @@ impl UdpAssociation {
             }
             if paired {
                 // A wildcard or a cloned socket cannot identify an ingress path.
-                if local.ip().is_unspecified() || local.ip().is_multicast() || locals.contains(&local.ip()) {
+                if locals.contains(&local.ip()) || !endpoint.add_local_address(local.ip()) {
                     return Err(Error::from(ErrorKind::InvalidInput));
                 }
                 locals.push(local.ip());
@@ -73,6 +75,25 @@ impl UdpAssociation {
     pub fn endpoint(&self) -> &Endpoint { &self.endpoint }
     pub fn open(&mut self) -> bool { let now = self.now(); self.endpoint.open(now) }
     pub fn shutdown(&mut self) -> bool { let now = self.now(); self.endpoint.shutdown(now) }
+    pub fn primary(&self) -> u16 { self.endpoint.primary() }
+    pub fn set_primary(&mut self, path: u16) -> bool { self.endpoint.set_primary(path) }
+    pub fn path_active(&self, path: u16) -> bool { self.endpoint.path_active(path) }
+    pub fn path_confirmed(&self, path: u16) -> bool { self.endpoint.path_confirmed(path) }
+    pub fn path_errors(&self, path: u16) -> Option<u32> { self.endpoint.path_errors(path) }
+    pub fn set_path_limit(&mut self, path: u16, limit: u32) -> bool {
+        self.endpoint.set_path_limit(path, limit)
+    }
+    pub fn take_path_event(&mut self) -> Option<PathEvent> { self.endpoint.take_path_event() }
+    pub fn heartbeat(&mut self, path: u16) -> bool {
+        let now = self.now();
+        self.endpoint.heartbeat(path, now)
+    }
+    /// Set the idle heartbeat interval in milliseconds or disable it with None.
+    pub fn set_heartbeat(&mut self, path: u16, interval: Option<u32>) -> bool {
+        let now = self.now();
+        self.endpoint.set_heartbeat(path, interval, now)
+    }
+
     pub fn reset_stream(&mut self, stream: u16) -> bool {
         let now = self.now();
         self.endpoint.reset_stream(stream, now)
