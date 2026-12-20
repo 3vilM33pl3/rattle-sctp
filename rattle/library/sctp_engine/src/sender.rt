@@ -134,7 +134,7 @@ impl Endpoint {
             || !transport::ack_valid(self.cumulative, word(&self.flight,4), ack) { return false; }
         if self.flight[0] == 0 && !self.record.as_ref().map_or(false, |r| r.probe) {
             self.paths[self.path as usize].acknowledge(self.flight.len() as u32,
-                elapsed(now, self.sent_at), self.retries != 0);
+                elapsed(now, self.sent_at), self.retransmitted);
         }
         self.rwnd = window;
         self.cumulative = ack;
@@ -187,6 +187,7 @@ impl Endpoint {
             self.path = path;
         }
         if kind == 7 { self.flight = chunk(7, 0, &self.rx.cumulative().to_be_bytes()); }
+        self.retransmitted = true;
         self.transmit(now);
     }
 }

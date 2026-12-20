@@ -236,3 +236,27 @@ fn retry_limit_is_failure_not_graceful_close() {
     for t in 1..13 { a.tick(70000*t); }
     assert!(a.failed() && a.finished() && a.take_packet().is_none());
 }
+
+#[test]
+fn reopened_window_does_not_make_retransmitted_probe_an_rtt_sample() {
+    // RFC 9260 §§6.1 A, 6.3.1 C5. A window update proves the peer is alive,
+    // but its subsequent cumulative ACK could refer to either probe.
+    let (mut a, mut b) = connected();
+    a.input(&packet(200,100,11,&sack(0xfffffffe,0,&[],None)),0,5);
+    assert!(a.send(6,1,7,false,None,b"x"));
+    a.tick(1006);
+    let original = a.take_packet().unwrap();
+    a.tick(2006);
+    let retry = a.take_packet().unwrap();
+    assert!(original.bytes == retry.bytes && a.paths[0].rto == 2000);
+    a.input(&packet(200,100,11,&sack(0xfffffffe,65536,&[],None)),0,2007);
+    assert!(a.retries == 0 && a.busy());
+    b.input(&retry.bytes,0,2008);
+    deliver(&mut b,&mut a,2009);
+    assert!(!a.busy() && a.paths[0].rto == 2000);
+    // A fresh, unambiguous DATA round can update RTO again.
+    assert!(a.send(2010,1,7,false,None,b"y"));
+    deliver(&mut a,&mut b,2011);
+    deliver(&mut b,&mut a,2012);
+    assert!(!a.busy() && a.paths[0].rto == 1000);
+}

@@ -56,6 +56,8 @@ pub struct Endpoint {
     sent_at: u64,
     due: u64,
     retries: u32,
+    // RFC 9260 §6.3.1 C5. Liveness resets retries, never RTT ambiguity.
+    retransmitted: bool,
     next_request: u32,
     expected_request: u32,
     resetting: Option<u16>,
@@ -87,7 +89,7 @@ impl Endpoint {
             control: state::Machine::new(), terminal: false, failed: false, extensions: 0,
             rx: Receiver::new(0, 0), outbound: Vec::new(), outbox: Vec::new(),
             path: 0, inactive: 0, rwnd: 0, cumulative: initial.wrapping_sub(1),
-            record: None, flight: Vec::new(), sent_at: 0, due: 0, retries: 0,
+            record: None, flight: Vec::new(), sent_at: 0, due: 0, retries: 0, retransmitted: false,
             next_request: initial, expected_request: 0, resetting: None,
             last_response: None, deferred: None,
         }
@@ -126,6 +128,7 @@ impl Endpoint {
 
     fn track(&mut self, chunks: Vec<u8>, now: u64) {
         self.flight = chunks;
+        self.retransmitted = false;
         self.retries = 0;
         self.transmit(now);
     }
