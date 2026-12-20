@@ -109,3 +109,28 @@ pub fn validates(expected: &[u8], echo: &[u8], sent: u64, now: u64, deadline: u6
 {
     !expected.is_empty() && sent <= now && now < deadline && echo == expected
 }
+
+impl Health {
+    /// RFC 9260 §§5.4, 8.3. An expired or unrelated echo cannot revive
+    /// this destination. The caller consumes the challenge on success.
+    #[total]
+    pub fn confirm(&mut self, expected: &[u8], echo: &[u8], sent: u64, now: u64, deadline: u64) -> bool
+        ensures accepted {
+            result ≡ true → (0 < length expected.now) × (echo.now ≡ expected.now)
+                × (sent ≤ now) × (now < deadline)
+                × ((self.new.verified, self.new.down, self.new.failures) ≡ specs.initial true)
+        }
+        ensures inert { result ≡ false → self.new ≡ self.old }
+        ensures progress {
+            0 < length expected.now → echo.now ≡ expected.now →
+                sent ≤ now → now < deadline → result ≡ true
+        }
+    {
+        if !validates(expected, echo, sent, now, deadline) { return false; }
+        self.ack();
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests;
