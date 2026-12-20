@@ -1,0 +1,35 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- RFC 9260 §§1.6, 6.1, 6.2 and 6.7. The lifted counters count chunks
+-- from the initial TSN. Wire values wrap independently of these counters.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌^◌
+from Rattle.sctp_delivery.specs use distance, lift_distance, credit, credit_exact, covered, count, assemble, fragments, reconstruct
+from native.Bits use test_bit, zero-test_bit
+from native.Bool use eqb, leb, ltb
+from native.List use length, take, drop, take-add, take-length
+from std.Bool use Bool, cond, true, false, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub window : ℕ → ℕ → ℕ → Bool
+window base tsn width = leb width 64 && ltb (distance base tsn) width
+
+abbrev pub discharged : ℕ → ℕ → ℕ → Bool
+discharged base tsn ack =
+    window base ack 64 && leb (distance base tsn) (distance base ack)
+
+abbrev pub wire : ℕ → ℕ
+wire n = n % 2 ^ 32
+
+pub window_lift : (base i width : ℕ) → width ≤ 64 → base ≤ i → i < base + 2 ^ 31 →
+    window (wire base) (wire i) width ≡ ltb i (base + width)
+window_lift base i width narrow lo hi = grind (lift_distance base i lo hi)
+
+-- ack is inclusive on the wire. 'next' is the exclusive end of the
+-- contiguous received prefix. Its predecessor can wrap through zero.
+pub discharge_lift : (base i next : ℕ) → base ≤ i → i < base + 64 →
+    base ≤ next → next ≤ base + 64 →
+    discharged (wire base) (wire i) (wire (next + 4294967295)) ≡ ltb i next
+discharge_lift base i next lo hi earlier later =
+    let d : distance (wire base) (wire (next + 4294967295))
+          ≡ (next + 4294967295 - base) % 2 ^ 32 = omega in
+    grind (lift_distance base i lo omega)

@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+//! RFC 9260 §§1.6, 6.1, 6.2. Sliding DATA window and two-peer replay.
+
+#[cfg(test)]
+mod tests;
+
+/// The base is the first unacknowledged TSN. The receive scoreboard has
+/// 64 slots. A larger requested window is outside this implementation.
+#[total]
+pub fn in_window(base: u32, tsn: u32, slots: u8) -> bool
+    ensures { result ≡ specs.window base tsn slots }
+{
+    slots <= 64 && tsn.wrapping_sub(base) < slots as u32
+}
+
+/// After validating the SACK against sent DATA, retire only TSNs covered
+/// by its cumulative ACK. A gap block alone cannot release a saved chunk.
+#[total]
+pub fn cumulatively_acked(base: u32, tsn: u32, ack: u32) -> bool
+    ensures { result ≡ specs.discharged base tsn ack }
+{
+    in_window(base, ack, 64) && tsn.wrapping_sub(base) <= ack.wrapping_sub(base)
+}

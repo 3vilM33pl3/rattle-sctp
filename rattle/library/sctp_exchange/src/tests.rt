@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: Apache-2.0
+#![dialect(Rust)]
+use super::*;
+
+#[test]
+fn serial_lift_and_cumulative_discharge() {
+    let base = 0xfffffffeu32;
+    assert!(in_window(base, 1, 4));
+    assert!(!in_window(base, 2, 4));
+    assert!(!in_window(base, 0xfffffffd, 4));
+    assert!(!in_window(base, base, 65));
+    assert!(!in_window(base, base, 0));
+    assert!(cumulatively_acked(base, 0, 0));
+    assert!(!cumulatively_acked(base, 1, 0));
+    assert!(!cumulatively_acked(base, base, 0xfffffffd));
+    assert!(!cumulatively_acked(base, base, 62));
+    assert!(cumulatively_acked(base, base, 61));
+}
