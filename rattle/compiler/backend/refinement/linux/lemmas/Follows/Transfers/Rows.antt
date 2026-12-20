@@ -638,8 +638,9 @@ mod _ (word : ℕ → U64) where
       not (is_a_command row)
       || is_enough (with_tail (command_index row.call) low_halves (command_of row.name ++ rest)) row
 
+  -- Cover the full syscall table, including the SCTP rows, in groups of 15.
   one_suffices : (rest : List ℕ) (n k : ℕ)
-      → n < 20 × k < 15
+      → n < 22 × k < 15
       → all
           (λ it. is_tested it && is_fixed rest it)
           (Lists.take 1 (Lists.drop k (past_chunks n rows)))
@@ -647,7 +648,7 @@ mod _ (word : ℕ → U64) where
   unfolding Sysno.decode Sysno.numbers
   one_suffices _
         (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (
-          suc (suc _))))))))))))))))))))
+          suc (suc (suc (suc _))))))))))))))))))))))
         _ never =
       absurd (omega only never.0)
   one_suffices _ _
@@ -664,7 +665,7 @@ mod _ (word : ℕ → U64) where
           with_command (command_index row.call) (command_of row.name) low_halves starts in
         let test = λ (it : Row). is_tested it && is_fixed rest it in
         let both = of_member test rows member (
-          by_chunks test 20 rows refl λ n early.
+          by_chunks test 22 rows refl λ n early.
             one_by_one test 15 (past_chunks n rows)
               λ k inside. one_suffices rest n k (early, inside)) in
         was_enough row (
