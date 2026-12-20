@@ -1,0 +1,13 @@
+load("//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "sctp_association",
+    visibility = ["//visibility:public"],
+    deps = ["//library/std"],
+)
+
+rattle_test(
+    name = "sctp_association_test",
+    size = "small",
+    crate = ":sctp_association",
+)

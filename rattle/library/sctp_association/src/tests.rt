@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: Apache-2.0
+use super::*;
+
+#[test]
+fn active_open_retries_and_duplicates() {
+    let wait = transition(CLOSED, OPEN, false);
+    assert_eq!(wait, COOKIE_WAIT);
+    assert_eq!(transition(wait, COOKIE_ACK, false), wait);
+    assert_eq!(transition(wait, TIMEOUT, false), wait);
+    assert_eq!(retransmit(wait), 1);
+    let echoed = receive(wait, INIT_ACK, false, 27, 27, 39, false, false);
+    assert_eq!(echoed, COOKIE_ECHOED);
+    assert_eq!(transition(echoed, INIT_ACK, false), echoed);
+    assert_eq!(transition(echoed, SHUTDOWN, false), echoed);
+    assert_eq!(retransmit(echoed), 10);
+    assert_eq!(receive(echoed, COOKIE_ACK, false, 39, 27, 39, false, false), echoed);
+    let up = receive(echoed, COOKIE_ACK, false, 27, 27, 39, false, false);
+    assert_eq!(up, ESTABLISHED);
+    assert_eq!(transition(up, COOKIE_ACK, false), up);
+    assert_eq!(retransmit(up), NO_CHUNK);
+}
+
+#[test]
+fn stateless_until_cookie_checked() {
+    assert_eq!(receive(CLOSED, INIT, false, 0, 0, 44, false, false), CLOSED);
+    assert_eq!(receive(CLOSED, VALID_COOKIE_ECHO, false, 93, 93, 44, false, false), CLOSED);
+    assert_eq!(receive(CLOSED, VALID_COOKIE_ECHO, false, 92, 93, 44, false, true), CLOSED);
+    assert_eq!(receive(CLOSED, VALID_COOKIE_ECHO, false, 93, 93, 44, false, true), ESTABLISHED);
+    assert_eq!(transition(COOKIE_WAIT, VALID_COOKIE_ECHO, false), ESTABLISHED);
+    assert_eq!(transition(COOKIE_ECHOED, VALID_COOKIE_ECHO, false), ESTABLISHED);
+    assert_eq!(transition(SHUTDOWN_ACK_SENT, VALID_COOKIE_ECHO, false), SHUTDOWN_ACK_SENT);
+}
+
+#[test]
+fn tag_exceptions_and_event_origin() {
+    assert!(valid_tag(INIT, 0, 71, 82, false));
+    assert!(!valid_tag(INIT, 71, 71, 82, false));
+    assert!(!valid_tag(ABORT, 0, 0, 0, true));
+    assert!(!valid_tag(SHUTDOWN, 82, 71, 82, true));
+    assert_eq!(receive(ESTABLISHED, ABORT, true, 71, 71, 82, true, false), ESTABLISHED);
+    assert_eq!(receive(ESTABLISHED, ABORT, true, 82, 71, 82, true, false), CLOSED);
+    assert_eq!(receive(ESTABLISHED, ABORT, true, 71, 71, 82, false, false), CLOSED);
+    assert_eq!(receive(ESTABLISHED, GIVE_UP, true, 71, 71, 82, false, true), ESTABLISHED);
+    assert_eq!(receive(ESTABLISHED, CLOSE, true, 71, 71, 82, false, true), ESTABLISHED);
+    assert_eq!(receive(CLOSED, OPEN, false, 71, 71, 82, false, true), CLOSED);
+    assert_eq!(transition(COOKIE_WAIT, GIVE_UP, false), CLOSED);
+    assert_eq!(transition(ESTABLISHED, INVALID, false), ESTABLISHED);
+    assert_eq!(transition(ESTABLISHED, 255, false), ESTABLISHED);
+}
+
+#[test]
+fn local_close_waits_for_data() {
+    let pending = transition(ESTABLISHED, CLOSE, true);
+    assert_eq!(pending, SHUTDOWN_PENDING);
+    assert_eq!(transition(pending, SHUTDOWN_ACK, false), pending);
+    assert_eq!(transition(pending, DRAINED, true), pending);
+    assert_eq!(retransmit(pending), NO_CHUNK);
+    let sent = transition(pending, DRAINED, false);
+    assert_eq!(sent, SHUTDOWN_SENT);
+    assert_eq!(retransmit(sent), 7);
+    assert_eq!(transition(sent, SHUTDOWN_COMPLETE, false), sent);
+    assert_eq!(transition(sent, SHUTDOWN_ACK, false), CLOSED);
+}
+
+#[test]
+fn peer_close_and_crossing_shutdowns() {
+    let received = transition(ESTABLISHED, SHUTDOWN, true);
+    assert_eq!(received, SHUTDOWN_RECEIVED);
+    assert_eq!(transition(received, CLOSE, true), received);
+    assert_eq!(transition(received, SHUTDOWN_COMPLETE, false), received);
+    assert_eq!(transition(received, SHUTDOWN, false), SHUTDOWN_ACK_SENT);
+    assert_eq!(transition(SHUTDOWN_PENDING, SHUTDOWN, true), received);
+    let ack = transition(received, DRAINED, false);
+    assert_eq!(ack, SHUTDOWN_ACK_SENT);
+    assert_eq!(retransmit(ack), 8);
+    assert_eq!(receive(ack, SHUTDOWN_COMPLETE, false, 64, 73, 64, true, false), CLOSED);
+    let sent = transition(ESTABLISHED, CLOSE, false);
+    assert_eq!(sent, SHUTDOWN_SENT);
+    assert_eq!(transition(sent, SHUTDOWN, false), ack);
+    assert_eq!(transition(ack, SHUTDOWN_ACK, false), CLOSED);
+}

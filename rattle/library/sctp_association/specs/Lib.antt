@@ -1,0 +1,61 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- SCTP lifecycle rules. Event codes and state codes are internal, not on-wire values.
+-- The state numbers follow RFC 9260 §4, from CLOSED (0) to SHUTDOWN-ACK-SENT (7).
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use refl, ◌≡◌
+
+-- RFC 9260 §§5.1 and 5.2.4, including opening collisions. The caller
+-- authenticates the cookie and selects action B/D before submitting event 4.
+-- A plain INIT (2) allocates no association. The response is stateless.
+abbrev pub opening : ℕ → ℕ → ℕ
+opening s e =
+    cond (eqb e 4) 3
+    (cond (eqb s 0 && eqb e 1) 1
+    (cond (eqb s 1 && eqb e 3) 2
+    (cond (eqb s 2 && eqb e 5) 3 s)))
+
+-- RFC 9260 §9.2. busy includes queued and in-flight DATA and is measured
+-- after processing the peer's cumulative acknowledgement. When already
+-- drained, collapse the transient PENDING/RECEIVED state into its successor.
+abbrev pub closing : ℕ → ℕ → Bool → ℕ
+closing s e busy =
+    cond (eqb s 3 && eqb e 6) (cond busy 4 5)
+    (cond (eqb e 8 && leb s 6) (cond busy 6 7)
+    (cond busy s
+    (cond (eqb e 7 && eqb s 4) 5
+    (cond (eqb e 7 && eqb s 6) 7
+    (cond (eqb e 9 && (eqb s 5 || eqb s 7)) 0
+    (cond (eqb e 10 && eqb s 7) 0 s))))))
+
+-- RFC 9260 §§4, 8.1, 9.1. A valid ABORT or a local failure decision
+-- can tear down the association even when DATA is outstanding.
+abbrev pub step : ℕ → ℕ → Bool → ℕ
+step s e busy =
+    cond (eqb e 11 || eqb e 13) 0
+    (cond (ltb s 3) (opening s e) (closing s e busy))
+
+-- RFC 9260 §§8.5 and 8.5.1 A-D. For COOKIE ECHO, local is the tag in
+-- the authenticated State Cookie. The T bit applies only to ABORT and
+-- SHUTDOWN COMPLETE. OOTB replies (§8.4) are outside this state change.
+abbrev pub tag_ok : ℕ → ℕ → ℕ → ℕ → Bool → Bool
+tag_ok e tag local peer reflected =
+    cond (eqb e 2) (eqb tag 0 && not reflected)
+    (ltb 0 tag && cond reflected ((eqb e 11 || eqb e 10) && eqb tag peer) (eqb tag local))
+
+-- Only network events can pass this gate. In particular, packet input
+-- cannot represent a local OPEN, a timer failure or an assertion of drain.
+abbrev pub inbound : ℕ → Bool
+inbound e = (leb 2 e && leb e 5) || (leb 8 e && leb e 11)
+
+abbrev pub accepts : ℕ → ℕ → ℕ → ℕ → Bool → Bool → Bool
+accepts e tag local peer reflected authenticated =
+    inbound e && tag_ok e tag local peer reflected && (not (eqb e 4) || authenticated)
+
+-- RFC 9260 §§4, 5.1 and 9.2. T1-init, T1-cookie and T2-shutdown
+-- retransmit the indicated wire chunk. Sentinel 255 means no action.
+abbrev pub retry : ℕ → ℕ
+retry s = cond (eqb s 1) 1 (cond (eqb s 2) 10 (cond (eqb s 5) 7 (cond (eqb s 7) 8 255)))

@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! SCTP association control for one incarnation of a connection, RFC 9260 §4.
+//! The surrounding endpoint owns packet parsing, cookie validation, per-peer
+//! state, timers and transmissions. This crate has no clocks or I/O.
+//! A restart establishes a fresh incarnation after the §5.2.4 tie-tag checks.
+
+#[cfg(test)]
+mod tests;
+
+pub const CLOSED: u8 = 0;
+pub const COOKIE_WAIT: u8 = 1;
+pub const COOKIE_ECHOED: u8 = 2;
+pub const ESTABLISHED: u8 = 3;
+pub const SHUTDOWN_PENDING: u8 = 4;
+pub const SHUTDOWN_SENT: u8 = 5;
+pub const SHUTDOWN_RECEIVED: u8 = 6;
+pub const SHUTDOWN_ACK_SENT: u8 = 7;
+
+// Internal event codes, distinct from the chunk type octets.
+pub const INVALID: u8 = 0;
+pub const OPEN: u8 = 1;
+pub const INIT: u8 = 2;
+pub const INIT_ACK: u8 = 3;
+pub const VALID_COOKIE_ECHO: u8 = 4;
+pub const COOKIE_ACK: u8 = 5;
+pub const CLOSE: u8 = 6;
+pub const DRAINED: u8 = 7;
+pub const SHUTDOWN: u8 = 8;
+pub const SHUTDOWN_ACK: u8 = 9;
+pub const SHUTDOWN_COMPLETE: u8 = 10;
+pub const ABORT: u8 = 11;
+pub const TIMEOUT: u8 = 12;
+pub const GIVE_UP: u8 = 13;
+
+pub const NO_CHUNK: u8 = 255;
+
+/// RFC 9260 §§5.1 and 5.2.4. A validated COOKIE ECHO covers the passive
+/// endpoint and cookie collisions selected by the surrounding endpoint.
+#[total]
+fn opening(state: u8, event: u8) -> u8
+    ensures { result ≡ specs.opening state event }
+{
+    if event == VALID_COOKIE_ECHO {
+        return ESTABLISHED;
+    }
+    if state == CLOSED && event == OPEN {
+        return COOKIE_WAIT;
+    }
+    if state == COOKIE_WAIT && event == INIT_ACK {
+        return COOKIE_ECHOED;
+    }
+    if state == COOKIE_ECHOED && event == COOKIE_ACK {
+        return ESTABLISHED;
+    }
+    state
+}
+
+/// RFC 9260 §9.2. Includes crossing SHUTDOWNs, a peer closing while
+/// the local send queue drains, and simultaneous SHUTDOWN ACKs.
+#[total]
+fn closing(state: u8, event: u8, outstanding: bool) -> u8
+    ensures { result ≡ specs.closing state event outstanding }
+{
+    if state == ESTABLISHED && event == CLOSE {
+        return if outstanding { SHUTDOWN_PENDING } else { SHUTDOWN_SENT };
+    }
+    if event == SHUTDOWN && state <= SHUTDOWN_RECEIVED {
+        return if outstanding { SHUTDOWN_RECEIVED } else { SHUTDOWN_ACK_SENT };
+    }
+    if outstanding {
+        return state;
+    }
+    if event == DRAINED && state == SHUTDOWN_PENDING {
+        return SHUTDOWN_SENT;
+    }
+    if event == DRAINED && state == SHUTDOWN_RECEIVED {
+        return SHUTDOWN_ACK_SENT;
+    }
+    if event == SHUTDOWN_ACK && (state == SHUTDOWN_SENT || state == SHUTDOWN_ACK_SENT) {
+        return CLOSED;
+    }
+    if event == SHUTDOWN_COMPLETE && state == SHUTDOWN_ACK_SENT {
+        return CLOSED;
+    }
+    state
+}
+
+/// Apply one validated event. For SHUTDOWN, check outstanding DATA after
+/// consuming the cumulative acknowledgement. GIVE_UP is a local decision
+/// that retransmission limits were exceeded (RFC 9260 §§5.1, 8.1 and 9.2).
+#[total]
+pub fn transition(state: u8, event: u8, outstanding: bool) -> u8
+    ensures { result ≡ specs.step state event outstanding }
+{
+    if event == ABORT || event == GIVE_UP {
+        return CLOSED;
+    }
+    if state < ESTABLISHED {
+        opening(state, event)
+    } else {
+        closing(state, event, outstanding)
+    }
+}
+
+/// RFC 9260 §§8.5 and 8.5.1. For COOKIE ECHO use the local tag recorded
+/// in the State Cookie. A reflected tag is valid only for the two T-bit cases.
+#[total]
+pub fn valid_tag(event: u8, tag: u32, local_tag: u32, peer_tag: u32, reflected: bool) -> bool
+    ensures { result ≡ specs.tag_ok event tag local_tag peer_tag reflected }
+{
+    if event == INIT {
+        return tag == 0 && !reflected;
+    }
+    if tag == 0 {
+        return false;
+    }
+    if reflected {
+        (event == ABORT || event == SHUTDOWN_COMPLETE) && tag == peer_tag
+    } else {
+        tag == local_tag
+    }
+}
+
+/// A packet must first pass framing, bundling, address, port, CRC and
+/// chunk-specific validation. For COOKIE ECHO the caller attests to the
+/// checks in RFC 9260 §§5.1.4–5.1.5 and, on collision, §5.2.4.
+#[total]
+pub fn receive(state: u8, event: u8, outstanding: bool, tag: u32, local_tag: u32,
+               peer_tag: u32, reflected: bool, authenticated_cookie: bool) -> u8
+    ensures {
+        result ≡ cond (specs.accepts event tag local_tag peer_tag reflected authenticated_cookie)
+                      (specs.step state event outstanding) state
+    }
+{
+    if !((event >= INIT && event <= COOKIE_ACK) || (event >= SHUTDOWN && event <= ABORT)) {
+        return state;
+    }
+    if !valid_tag(event, tag, local_tag, peer_tag, reflected) {
+        return state;
+    }
+    if event == VALID_COOKIE_ECHO && !authenticated_cookie {
+        return state;
+    }
+    transition(state, event, outstanding)
+}
+
+/// Wire chunk kind to retransmit on T1 or T2 expiry. DATA uses separate
+/// T3-rtx processing. SHUTDOWN needs the current cumulative TSN (§9.2).
+#[total]
+pub fn retransmit(state: u8) -> u8
+    ensures { result ≡ specs.retry state }
+{
+    if state == COOKIE_WAIT { return 1; }
+    if state == COOKIE_ECHOED { return 10; }
+    if state == SHUTDOWN_SENT { return 7; }
+    if state == SHUTDOWN_ACK_SENT { return 8; }
+    NO_CHUNK
+}
