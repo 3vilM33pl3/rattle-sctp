@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: Apache-2.0
+#![dialect(Rust)]
+
+use std::io;
+use std::net::{SctpListener, SctpStream};
+use std::time::Duration;
+
+fn main() -> io::Result<()> {
+    for host in ["127.0.0.1", "::1"] {
+        let listener = SctpListener::bind((host, 0))?;
+        let address = listener.local_addr()?;
+        let client = SctpStream::bind(address_with_zero_port(address))?;
+        client.set_remote_udp_encaps_port(9899)?;
+        client.connect_bound(address)?;
+        let (server, _) = listener.accept()?;
+        server.set_read_timeout(Some(Duration::from_secs(3)))?;
+        client.send(b"rattle/udp")?;
+        let mut bytes = [0; 20];
+        let got = server.recv_message(&mut bytes)?;
+        assert!(got.flags.end_of_record && &bytes[..got.len] == b"rattle/udp");
+    }
+    Ok(())
+}
+
+fn address_with_zero_port(mut address: std::net::SocketAddr) -> std::net::SocketAddr {
+    address.set_port(0);
+    address
+}
