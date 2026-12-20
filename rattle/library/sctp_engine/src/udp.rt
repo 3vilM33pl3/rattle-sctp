@@ -106,7 +106,19 @@ impl UdpAssociation {
         let mut candidate = None;
         let mut unique = true;
         for i in 0..self.peers.len() {
-            if self.routes[i] != socket || !self.endpoint.present(i as u16) { continue; }
+            if self.routes[i] != socket { continue; }
+            if !self.endpoint.present(i as u16) {
+                if self.deleting(i as u16) && self.peers[i] == source {
+                    let mut offset = 12;
+                    while offset < n {
+                        let hdr = sctp::parse_chunk(&self.buffer[offset..n])?;
+                        if hdr.kind == 6 { return None; }
+                        offset += hdr.extent;
+                    }
+                    return Some(i);
+                }
+                continue;
+            }
             let mut peer = self.peers[i];
             if peer == source { return Some(i); }
             peer.set_port(source.port());
@@ -175,6 +187,7 @@ impl UdpAssociation {
         let mut blocked = 0u32;
         for _ in 0..self.endpoint.outbox.len() {
             let Some(d) = self.endpoint.take_packet() else { break };
+            if !self.endpoint.present(d.path) { continue; }
             let path = d.path as usize;
             let socket = self.routes[path];
             if blocked & (1 << socket) != 0 {
@@ -228,7 +241,7 @@ impl UdpAssociation {
                 }
             }
         }
-        if count > 1 { std::thread::try_sleep(Duration::from_millis(1))?; }
+        if count > 1 || self.supports_asconf() { std::thread::try_sleep(Duration::from_millis(1))?; }
         Ok(())
     }
 }

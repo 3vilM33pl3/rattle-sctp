@@ -122,7 +122,14 @@ fn ack_cause(c: &[u8], serial: u32) -> Option<u16> {
 }
 
 impl UdpAssociation {
-    pub fn address_pending(&self) -> bool { self.changes.pending.is_some() }
+    pub fn address_pending(&self) -> bool { !self.endpoint.finished() && self.changes.pending.is_some() }
+
+    // RFC 5061 §5.3 F4. An address pending deletion remains part of
+    // receive lookup, but cannot originate packets or accept an ABORT.
+    pub(super) fn deleting(&self, path: u16) -> bool {
+        self.changes.pending.as_ref().map_or(false, |p|
+            p.result.change == AddressChange::Delete && p.result.path == path)
+    }
     pub fn take_address_result(&mut self) -> Option<AddressResult> { self.changes.result.take() }
 
     fn vacant(&self) -> Option<u16> {
@@ -157,6 +164,13 @@ impl UdpAssociation {
             if e.outbox[i].path == path { e.outbox.remove(i); }
         }
         e.select_default();
+        if !e.present(e.path) {
+            // All survivors can be unconfirmed. Keep control traffic
+            // off the removed address while verification is pending.
+            for i in 0..e.paths.len() {
+                if e.present(i as u16) { e.path = i as u16; break; }
+            }
+        }
         if e.primary == path { e.primary = e.path; }
     }
 

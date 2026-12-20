@@ -301,7 +301,29 @@ fn dynamic_addresses() -> io::Result<()> {
         a.poll()?;
     }
     assert_eq!(a.pop().unwrap().payload.as_slice(),b"new address");
+    // RFC 5061 §5.3 F4. Hold the DELETE while the last DATA packet
+    // travels to the retiring socket. Even a correctly tagged ABORT
+    // on that socket cannot tear down the association during deletion.
     assert!(a.delete_address(1)?);
+    let mut abort = saved[..12].to_vec();
+    abort.extend_from_slice(&[6,0,0,4]);
+    abort[8..12].copy_from_slice(&[0;4]);
+    let crc = sctp::crc32c(&abort);
+    abort[8..12].copy_from_slice(&crc.to_le_bytes());
+    server.send_to(&abort,added)?;
+    a.poll()?;
+    let (d,via) = server.recv_from(&mut wire)?;
+    assert!(wire[52] == 193 && via == src);
+    let delete = wire[..d].to_vec();
+    assert!(b.send(1,7,false,None,b"already in flight"));
+    b.poll()?;
+    while b.endpoint().busy() {
+        assert!(a.now() < 14500 && a.endpoint().established());
+        a.poll()?;
+        b.poll()?;
+    }
+    assert_eq!(a.pop().unwrap().payload.as_slice(),b"already in flight");
+    client.send_to(&delete,dst)?;
     while a.address_pending() {
         assert!(a.now() < 15000);
         a.poll()?;
