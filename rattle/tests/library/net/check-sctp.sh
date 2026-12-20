@@ -4,18 +4,21 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: $0 [--udp] [--rust-stage1 PATH] [--go-root PATH]"
+    echo "Usage: $0 [--udp] [--nat] [--rust-stage1 PATH] [--go-root PATH]"
     echo "  --udp               observe SCTP over UDP in a private Linux network namespace"
+    echo "  --nat               exercise port rebinding through an isolated Linux nftables router"
     echo "  --go-root PATH      also run the user-space engine against Rust and Go (requires --rust-stage1)"
     echo "  --rust-stage1 PATH  exchange records with a rust-sctp peer built by PATH/bin/rustc"
 }
 
 udp=false
+nat=false
 stage=
 go_root=
 while (($#)); do
     case "$1" in
         --udp) udp=true ;;
+        --nat) nat=true ;;
         --go-root)
             if (($# < 2)) || [[ ! -x $2/bin/go ]]; then
                 echo "Supply a go-sctp root containing bin/go." >&2
@@ -80,6 +83,7 @@ if "$udp"; then
     tests/library/net/sctp_udp/run.sh
     tests/library/net/sctp_links/run.sh
 fi
+if "$nat"; then tests/library/net/sctp_nat/run.sh; fi
 if [[ -n $stage ]]; then tests/library/net/sctp_interop/run.sh "$stage"; fi
 if [[ -n $go_root ]]; then
     dir=tests/library/net/sctp_engine_peer
