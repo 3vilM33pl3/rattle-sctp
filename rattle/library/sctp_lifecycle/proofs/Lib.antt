@@ -1,0 +1,27 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.sctp_lifecycle.specs use closed, closing_order
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.sctp_lifecycle.crate.needs use
+    session-returns-clause-graceful-goal,
+    session-returns-clause-shutdown-goal,
+    session-returns-clause-acknowledged-goal
+from Rattle.sctp_exchange.specs use acknowledged_once
+from Rattle.sctp_lifecycle.specs use refines, projected
+
+pub session-returns-clause-graceful {𝓁} : session-returns-clause-graceful-goal {𝓁}
+session-returns-clause-graceful known h =
+    let a = known.args in
+    rw known.execute.ensures.exact (closed a.tags a.n a.setup.now a.traffic.now a.ending.now (grind_qf))
+
+pub session-returns-clause-shutdown {𝓁} : session-returns-clause-shutdown-goal {𝓁}
+session-returns-clause-shutdown known h =
+    let a = known.args in
+    closing_order a.tags a.n a.setup.now a.traffic.now a.ending.now (grind_qf)
+
+pub session-returns-clause-acknowledged {𝓁} : session-returns-clause-acknowledged-goal {𝓁}
+session-returns-clause-acknowledged known i h =
+    let a = known.args in
+    acknowledged_once a.n (projected a.tags a.setup.now a.traffic.now) i
+        (grind_qf (refines a.tags a.n a.setup.now a.traffic.now a.ending.now))

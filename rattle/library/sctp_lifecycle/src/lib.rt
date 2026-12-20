@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Checked projection of one active open, one accepted reliable record
+//! and a close request while queued. The caller schedules genuine DATA
+//! and receipt opportunities, after packet validation and before expiry.
+use sctp_association as state;
+
+#[cfg(test)]
+mod tests;
+
+#[total]
+fn input(phase: u8, own: u32, peer: u32, msg: (u8,u32,bool)) -> u8
+    ensures { result ≡ specs.input phase own peer msg }
+{
+    let (kind,tag,bit) = msg;
+    let Some((event, reflected)) = state::dispatch(phase,kind,bit,tag,own,peer) else { return phase };
+    state::receive(phase,event,false,tag,own,peer,reflected,bit)
+}
+
+// 1 means the active endpoint, 2 the passive one, 0 no delivered
+// response from this incarnation. Sender phases are checked separately
+// from the receiving endpoint's verification tag and cookie.
+#[total]
+fn route(pair: (u8,u8), msg: (u8,u32,bool)) -> u8
+    ensures { result ≡ specs.route pair msg }
+{
+    let (a,b) = pair;
+    if msg.0 == 2 && a == state::COOKIE_WAIT && b == state::CLOSED { return 1; }
+    if msg.0 == 10 && a == state::COOKIE_ECHOED { return 2; }
+    if msg.0 == 11 && b == state::ESTABLISHED && a == state::COOKIE_ECHOED { return 1; }
+    if msg.0 == 7 && a == state::SHUTDOWN_SENT { return 2; }
+    if msg.0 == 8 && b == state::SHUTDOWN_ACK_SENT && a == state::SHUTDOWN_SENT { return 1; }
+    if msg.0 == 14 && a == state::CLOSED && b == state::SHUTDOWN_ACK_SENT { return 2; }
+    0
+}
+
+#[total]
+fn turn(tags: (u32,u32), pair: (u8,u8), msg: (u8,u32,bool)) -> (u8,u8)
+    ensures { result ≡ specs.turn tags pair msg }
+{
+    match route(pair,msg) {
+        1 => (input(pair.0,tags.0,tags.1,msg),pair.1),
+        2 => (pair.0,input(pair.1,tags.1,tags.0,msg)),
+        _ => pair,
+    }
+}
+
+#[total]
+fn control(tags: (u32,u32), start: (u8,u8), packets: &[(u8,u32,bool)]) -> (u8,u8)
+    ensures { result ≡ specs.control tags start packets.now }
+{
+    let mut pair = start;
+    for &msg in packets {
+        pair = turn(tags,pair,msg);
+    }
+    pair
+}
+
+#[total]
+fn connected(tags: (u32,u32), pair: (u8,u8)) -> bool
+    ensures { result ≡ specs.connected tags pair }
+{
+    let (a,b) = pair;
+    a == state::ESTABLISHED && b == state::ESTABLISHED
+        && state::data_phase(b) && state::sack_phase(a)
+        && state::dispatch(b,0,false,tags.1,tags.1,tags.0).is_some()
+        && state::dispatch(a,3,false,tags.0,tags.0,tags.1).is_some()
+}
+
+#[total]
+fn execute(tags: (u32,u32), n: u16, setup: &[(u8,u32,bool)],
+               traffic: &[(u32,bool,u32)], ending: &[(u8,u32,bool)]) -> ((u8,u8),(u32,u32,u64))
+    ensures exact { result ≡ specs.session tags n setup.now traffic.now ending.now }
+{
+    let start = (state::transition(state::CLOSED,state::OPEN,false),state::CLOSED);
+    let pair = control(tags,start,setup);
+    if !connected(tags,pair) { return (pair,(0,0,0)); }
+    let pending = state::transition(pair.0,state::CLOSE,n > 0);
+    let window = sctp_exchange::replay(n,traffic);
+    let phase = if window.0 < n as u32 { pending } else {
+        state::transition(pending,state::DRAINED,false)
+    };
+    (control(tags,(phase,pair.1),ending),window)
+}
+
+ghost { from Rattle.sctp_exchange.specs use admissions, initial };
+
+/// Control packets carry (kind, tag, bit). The bit is the result of all
+/// cookie checks for COOKIE ECHO and T for COMPLETE. An INIT ACK includes
+/// the preceding stateless INIT. Events in traffic use the exchange crate's
+/// lifted indices. Return the two phases plus (retired, contiguous, gaps).
+#[total]
+pub fn session(tags: (u32,u32), n: u16, setup: &[(u8,u32,bool)],
+               traffic: &[(u32,bool,u32)], ending: &[(u8,u32,bool)]) -> ((u8,u8),(u32,u32,u64))
+    ensures exact { result ≡ specs.session tags n setup.now traffic.now ending.now }
+    ensures acknowledged {
+        (i : ℕ) → i < result.1.0 →
+        admissions n initial (specs.projected tags setup.now traffic.now) i ≡ 1
+    }
+    ensures graceful {
+        result.0.0 ≡ 0 → (specs.Witness tags specs.start setup.now) × (result.1.0 ≡ n)
+    }
+    ensures shutdown {
+        result.0 ≡ (0,0) → specs.Termination tags (5,3) ending.now
+    }
+{
+    execute(tags,n,setup,traffic,ending)
+}

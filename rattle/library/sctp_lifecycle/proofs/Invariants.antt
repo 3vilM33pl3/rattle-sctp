@@ -1,0 +1,13 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.sctp_lifecycle.crate.given use control-given
+from Rattle.sctp_lifecycle.specs use control as fold
+from std.Path use ◌≡◌
+
+abbrev pub control {𝓁} : control-given {𝓁, _}
+control = record {
+    loop-msg = λ now.
+        fold now.tags now.pair now.msg-iterator ≡ fold now.tags now.start now.packets.now;
+}

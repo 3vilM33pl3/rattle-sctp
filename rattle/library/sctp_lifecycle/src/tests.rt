@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: Apache-2.0
+use super::*;
+
+#[test]
+fn tagged_retry_to_reflected_complete() {
+    let tags = (77,93);
+    let setup = [(2,77,false),(10,93,false),(11,77,false),(10,93,true),(11,77,false)];
+    let ending = [(7,93,false),(8,77,false),(14,77,false),(14,77,true)];
+    let traffic = [(2,true,3),(0,true,0),(1,false,0),(1,true,0),(0,true,3)];
+    assert_eq!(session(tags,3,&setup[..3],&traffic,&ending),((2,0),(0,0,0)));
+    assert_eq!(session(tags,3,&setup[..4],&traffic,&ending),((2,3),(0,0,0)));
+    assert_eq!(session(tags,3,&setup,&traffic[..4],&ending),((4,3),(0,3,0)));
+    assert_eq!(session(tags,3,&setup,&traffic,&ending[..3]),((0,7),(3,3,0)));
+    assert_eq!(session(tags,3,&setup,&traffic,&ending),((0,0),(3,3,0)));
+}
