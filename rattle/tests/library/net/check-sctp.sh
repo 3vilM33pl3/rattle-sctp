@@ -53,7 +53,7 @@ fi
 # Check the normative inventory and re-elaborate each model without a proof cache.
 python3 tests/library/net/coverage/check.py
 antt=$PWD/build/cargo/release/antt
-crates=(sctp sctp_association sctp_control sctp_delivery sctp_transport sctp_window sctp_exchange sctp_path sctp_engine)
+crates=(sctp sctp_association sctp_control sctp_delivery sctp_transport sctp_window sctp_exchange sctp_path sctp_engine sctp_lifecycle)
 build_targets=(//library/std)
 test_targets=(//tests/library/net:sctp_engine_udp_test)
 for crate in "${crates[@]}"; do
@@ -76,7 +76,10 @@ bazel test --define checked=off --nocache_test_results \
     //compiler/backend/refinement/linux:linux_test \
     //compiler/backend/refinement/linux/tests:linux_tests_test
 
-if "$udp"; then tests/library/net/sctp_udp/run.sh; fi
+if "$udp"; then
+    tests/library/net/sctp_udp/run.sh
+    tests/library/net/sctp_links/run.sh
+fi
 if [[ -n $stage ]]; then tests/library/net/sctp_interop/run.sh "$stage"; fi
 if [[ -n $go_root ]]; then
     dir=tests/library/net/sctp_engine_peer
