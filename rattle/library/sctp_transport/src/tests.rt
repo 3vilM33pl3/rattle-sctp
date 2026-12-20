@@ -74,3 +74,12 @@ fn congestion_avoidance_keeps_only_unspent_credit() {
     assert_eq!(increase(5000, 4800, 4800, 4000, 4000, 1200), (5000, 0));
     assert_eq!(increase(5000, 4800, 4800, 5000, 5000, 1200), (6200, 0));
 }
+
+#[test]
+fn karn_and_strict_failure_thresholds() {
+    assert_eq!(ack_timing(400, 200, 2400, 5, true), (400, 200, 2400));
+    assert_eq!(ack_timing(400, 200, 2400, 800, false), (450, 250, 1450));
+    assert_eq!(fail_count(4, 5), (5, false));
+    assert_eq!(fail_count(5, 5), (6, true));
+    assert_eq!(fail_count(0xffffffff, 0xffffffff), (0xffffffff, true));
+}

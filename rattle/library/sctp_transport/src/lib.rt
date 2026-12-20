@@ -136,3 +136,27 @@ pub fn increase(cwnd: u32, ssthresh: u32, partial: u32, flight: u32, acked: u32,
     };
     (window, if flight <= acked { 0 } else { credit })
 }
+
+/// RFC 9260 §6.3.1 C5. A retransmission makes the arrival time
+/// ambiguous. In that case keep the timer, including its backoff.
+#[total]
+pub fn ack_timing(srtt: u32, variance: u32, rto: u32, elapsed: u32, retransmitted: bool) -> (u32, u32, u32)
+    ensures karn { retransmitted ≡ true → result ≡ (srtt, variance, rto) }
+    ensures sample {
+        retransmitted ≡ false →
+        (result.0 ≡ specs.smooth srtt elapsed) ×
+        (result.1 ≡ specs.variation srtt variance elapsed) ×
+        (result.2 ≡ specs.timeout result.0 result.1)
+    }
+{
+    if retransmitted { (srtt, variance, rto) } else { update_rtt(srtt, variance, elapsed) }
+}
+
+/// RFC 9260 §§8.1–8.2. Update one error counter. The second result
+/// records whether this failure puts the mathematical count over the limit.
+#[total]
+pub fn fail_count(errors: u32, limit: u32) -> (u32, bool)
+    ensures { result ≡ (specs.cap (errors + 1), ltb limit (errors + 1)) }
+{
+    (errors.saturating_add(1), errors >= limit)
+}
