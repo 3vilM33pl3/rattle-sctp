@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Deterministic network traces. One step delivers one queued datagram.
+//! No native SCTP sockets, sleeps, clock access or random ports.
+use super::{state, Endpoint};
+use super::packet::{word, short, packet, chunk, sack, data};
+
+fn pair() -> (Endpoint, Endpoint) {
+    let client = Endpoint::seeded(100, 200, 4, 2, 11, 0xffffffff, [8;32]);
+    let server = Endpoint::seeded(200, 100, 3, 2, 22, 27, [9;32]);
+    (client, server)
+}
+
+fn deliver(from: &mut Endpoint, to: &mut Endpoint, now: u64) {
+    let d = from.take_packet().unwrap();
+    to.input(&d.bytes, d.path, now);
+}
+
+fn connected() -> (Endpoint, Endpoint) {
+    let (mut a, mut b) = pair();
+    assert!(a.open(0));
+    deliver(&mut a, &mut b, 1);
+    assert!(b.state() == state::CLOSED && b.outbound_streams() == 0);
+    deliver(&mut b, &mut a, 2);
+    assert!(a.state() == state::COOKIE_ECHOED);
+    deliver(&mut a, &mut b, 3);
+    deliver(&mut b, &mut a, 4);
+    assert!(a.established() && b.established());
+    assert!(a.outbound_streams() == 3 && b.inbound_streams() == 3);
+    (a, b)
+}
+
+#[test]
+fn cookie_is_bound_and_fresh() {
+    let (mut a, mut b) = pair();
+    assert!(a.open(1));
+    deliver(&mut a, &mut b, 2);
+    deliver(&mut b, &mut a, 3);
+    let echo = a.take_packet().unwrap();
+    // Recompute the packet CRC so that only MAC verification can reject the change.
+    let mut value = echo.bytes[12..].to_vec();
+    value[24] ^= 1;
+    b.input(&packet(100,200,22,&value), 0, 4);
+    let (_, mut stale) = pair();
+    stale.input(&echo.bytes, 0, 60003);
+    assert!(stale.take_packet().is_none() && !stale.established());
+    assert!(!b.established() && b.take_packet().is_none());
+    b.input(&echo.bytes, 0, 5);
+    assert!(b.established());
+    b.take_packet().unwrap(); // lost COOKIE ACK
+    a.tick(1002);
+    assert!(a.take_packet().is_none());
+    a.tick(1003);
+    deliver(&mut a, &mut b, 1004);
+    deliver(&mut b, &mut a, 1005);
+    assert!(a.established());
+}
+
+#[test]
+fn data_gap_and_duplicate_sack() {
+    let (mut a, mut b) = connected();
+    let later = packet(100,200,22,&data(0,0,1,40,3,b"later"));
+    b.input(&later, 0, 5);
+    assert!(b.pop().is_none());
+    let gap = b.take_packet().unwrap();
+    assert_eq!(word(&gap.bytes,16), 0xfffffffe);
+    assert_eq!(short(&gap.bytes,24), 1);
+    assert_eq!(short(&gap.bytes,28), 2);
+    assert_eq!(short(&gap.bytes,30), 2);
+    b.input(&later, 0, 6);
+    let dup = b.take_packet().unwrap();
+    assert_eq!(short(&dup.bytes,26), 1);
+    assert_eq!(word(&dup.bytes,32), 0);
+    assert!(a.send(7,0,40,false,None,b"first"));
+    deliver(&mut a, &mut b, 8);
+    assert!(b.pop().unwrap().payload.as_slice() == b"first");
+    assert!(b.pop().unwrap().payload.as_slice() == b"later");
+    assert!(b.pop().is_none() && b.rx.cumulative() == 0);
+}
+
+#[test]
+fn fragmentation_wrap_and_draining_shutdown() {
+    let (mut a, mut b) = connected();
+    let mut payload = vec![7u8; 16384];
+    payload[1135] = 11;
+    payload[1136] = 99;
+    assert!(a.send(5,2,0x01020304,false,None,&payload));
+    assert!(a.shutdown(6));
+    assert!(!a.send(7,1,9,false,None,b"refused"));
+    let mut t = 8;
+    while a.busy() {
+        assert!(a.state() == state::SHUTDOWN_PENDING && t < 100);
+        deliver(&mut a,&mut b,t);
+        deliver(&mut b,&mut a,t+1);
+        t += 2;
+    }
+    assert!(a.state() == state::SHUTDOWN_SENT && b.rx.cumulative() == 13);
+    let record = b.pop().unwrap();
+    assert!(record.payload == payload && record.stream == 2 && record.ppid == 0x01020304);
+    deliver(&mut a,&mut b,t);
+    deliver(&mut b,&mut a,t+1);
+    a.take_packet().unwrap(); // lose COMPLETE, exercise reflected T bit
+    b.tick(t+1001);
+    deliver(&mut b,&mut a,t+1002);
+    deliver(&mut a,&mut b,t+1003);
+    assert!(a.finished() && !a.failed() && b.finished() && !b.failed());
+}
+
+#[test]
+fn lost_sack_fails_over_once() {
+    let (mut a, mut b) = connected();
+    assert!(a.send(10,1,23,true,None,b"record"));
+    deliver(&mut a,&mut b,11);
+    let lost = b.take_packet().unwrap();
+    assert_eq!(word(&lost.bytes,16), 0xffffffff);
+    a.input(&packet(200,100,11,&sack(0,65536,&[],None)),0,12);
+    assert!(a.busy());
+    a.tick(1010);
+    assert_eq!(a.path(), 1);
+    deliver(&mut a,&mut b,1011);
+    deliver(&mut b,&mut a,1012);
+    assert!(!a.busy() && b.pop().unwrap().unordered && b.pop().is_none());
+    assert_eq!(a.paths[1].rto, 1000);
+}
+
+#[test]
+fn timed_skip_and_reset_after_loss() {
+    let (mut a, mut b) = connected();
+    assert!(a.supports_timed() && a.supports_reset());
+    assert!(a.send(7,1,9,false,Some(20),b"skip"));
+    let stale = a.take_packet().unwrap();
+    a.tick(20);
+    deliver(&mut a,&mut b,21);
+    deliver(&mut b,&mut a,22);
+    b.input(&stale.bytes,0,23);
+    b.take_packet().unwrap();
+    assert!(b.pop().is_none());
+    assert!(a.send(24,1,9,false,None,b"second"));
+    deliver(&mut a,&mut b,25);
+    deliver(&mut b,&mut a,26);
+    assert_eq!(b.pop().unwrap().sequence, Some(1));
+    assert!(a.reset_stream(1,27));
+    deliver(&mut a,&mut b,28);
+    b.take_packet().unwrap();
+    a.tick(1027);
+    deliver(&mut a,&mut b,1028);
+    deliver(&mut b,&mut a,1029);
+    assert!(a.send(1030,1,9,false,None,b"new"));
+    deliver(&mut a,&mut b,1031);
+    assert_eq!(b.pop().unwrap().sequence, Some(0));
+}
+
+#[test]
+fn invalid_input_is_inert() {
+    let (mut a, mut b) = connected();
+    assert!(a.send(10,0,0,false,None,b"hello"));
+    let d = a.take_packet().unwrap();
+    for n in 0..d.bytes.len() { b.input(&d.bytes[..n],0,11); }
+    for i in 0..d.bytes.len() {
+        let mut damaged = d.bytes.clone();
+        damaged[i] ^= 1;
+        b.input(&damaged,0,12);
+    }
+    b.input(&packet(100,200,23,&d.bytes[12..]),0,13);
+    b.input(&d.bytes,2,14);
+    b.input(&packet(100,200,11,&chunk(6,0,&[])),0,15);
+    assert!(b.established() && b.pop().is_none() && b.take_packet().is_none());
+    b.input(&d.bytes,0,16);
+    assert!(b.pop().unwrap().payload.as_slice() == b"hello");
+    a.abort();
+    deliver(&mut a,&mut b,17);
+    assert!(a.failed() && b.failed());
+}
+
+#[test]
+fn packet_loss_matrix() {
+    // All 256 combinations of DATA and SACK loss for the first four
+    // attempts. A subsequent successful round must terminate the transfer.
+    for mask in 0u32..256 {
+        let (mut a, mut b) = connected();
+        assert!(a.send(5,1,12,false,None,b"exactly once"));
+        let mut delivered = 0;
+        for attempt in 0..5 {
+            if !a.busy() { break; }
+            let now = 10 + 70000 * attempt;
+            if attempt > 0 { a.tick(now); }
+            let d = a.take_packet().unwrap();
+            if mask & (1 << (attempt*2)) == 0 {
+                b.input(&d.bytes,d.path,now+1);
+                let sack = b.take_packet().unwrap();
+                if mask & (2 << (attempt*2)) == 0 { a.input(&sack.bytes,sack.path,now+2); }
+            }
+            if let Some(m) = b.pop() {
+                assert!(m.payload.as_slice() == b"exactly once");
+                delivered += 1;
+            }
+        }
+        assert!(!a.busy() && !a.failed() && delivered == 1 && b.pop().is_none());
+    }
+}

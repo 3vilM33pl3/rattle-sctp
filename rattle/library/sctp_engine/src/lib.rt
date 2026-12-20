@@ -177,3 +177,6 @@ impl Endpoint {
 
 mod udp;
 pub use udp::UdpAssociation;
+
+#[cfg(test)]
+mod tests;
