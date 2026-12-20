@@ -98,3 +98,34 @@ pub contained : (fuel : ℕ) (bytes : List ℕ) (at prev bound offset : ℕ) →
 contained zero bytes at prev bound offset valid hit = grind
 contained (suc fuel) bytes at prev bound offset valid hit =
     grind (contained fuel bytes (at + 4) (be16 bytes (at + 2)) bound offset)
+
+-- RFC 9260 §§6.2.1 D iii and 7.2.4. Indices are 1-based from the
+-- cumulative point of this SACK. A zero high water mark means no
+-- corresponding gap. A reneged TSN is an independent miss indication.
+abbrev pub indication : ℕ → ℕ → ℕ → Bool → Bool → Bool → Bool → Bool
+indication offset highest_new highest_gap recovering advanced reneged acknowledged =
+    ltb 0 offset && not acknowledged && (reneged ||
+        cond (recovering && advanced) (leb offset highest_gap) (ltb offset highest_new))
+
+pub duplicate_silent : (offset highest_gap old : ℕ) (recovering acknowledged fast : Bool) →
+    old ≤ 3 →
+    let miss = indication offset 0 highest_gap recovering false false acknowledged in
+    (reports old miss ≡ old) × (trigger old miss fast ≡ false)
+duplicate_silent offset highest_gap old recovering acknowledged fast ok = grind
+
+pub covered_silent : (offset highest_new highest_gap : ℕ) (recovering advanced reneged : Bool) →
+    indication offset highest_new highest_gap recovering advanced reneged true ≡ false
+covered_silent offset highest_new highest_gap recovering advanced reneged = grind
+
+pub reneging_counts : (offset highest_new highest_gap : ℕ) (recovering advanced : Bool) →
+    0 < offset → indication offset highest_new highest_gap recovering advanced true false ≡ true
+reneging_counts offset highest_new highest_gap recovering advanced positive = grind
+
+pub recovery_holes : (offset highest_new highest_gap : ℕ) → 0 < offset → offset ≤ highest_gap →
+    indication offset highest_new highest_gap true true false false ≡ true
+recovery_holes offset highest_new highest_gap positive reported = grind
+
+pub normal_htna : (offset highest_new highest_gap : ℕ) (recovering advanced : Bool) →
+    (recovering && advanced) ≡ false → 0 < offset →
+    indication offset highest_new highest_gap recovering advanced false false ≡ ltb offset highest_new
+normal_htna offset highest_new highest_gap recovering advanced ordinary positive = grind

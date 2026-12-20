@@ -92,5 +92,24 @@ pub fn gap_contains(blocks: &[u8], offset: usize) -> bool
     scan(64, blocks, 0, 0, 64, offset, false)
 }
 
+/// RFC 9260 §§6.2.1 D iii and 7.2.4. Use a zero high water mark for
+/// an empty set. During Fast Recovery an advancing cumulative point
+/// permits a report on every missing TSN through the highest gap.
+#[total]
+pub fn evidence(offset: usize, highest_new: usize, highest_gap: usize,
+                recovering: bool, advanced: bool, reneged: bool, acknowledged: bool) -> bool
+    ensures {
+        result ≡ specs.indication offset highest_new highest_gap recovering advanced reneged acknowledged
+    }
+    ensures duplicate {
+        highest_new ≡ 0 → advanced ≡ false → reneged ≡ false → result ≡ false
+    }
+    ensures eligible { result ≡ true → (0 < offset) × (acknowledged ≡ false) }
+{
+    if offset == 0 || acknowledged { return false; }
+    if reneged { return true; }
+    if recovering && advanced { offset <= highest_gap } else { offset < highest_new }
+}
+
 #[cfg(test)]
 mod tests;
