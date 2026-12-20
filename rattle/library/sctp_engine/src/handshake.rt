@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: Apache-2.0
+//! RFC 9260 §§5.1, 5.1.3–5.1.5. No per-INIT state survives on the responder.
+//! A dedicated endpoint key scopes cookies to the configured peer/path set.
+
+use super::{cookie, state, Endpoint, Receiver, PR, RESET};
+use super::packet::{Offer, offer, init, chunk, put16, put32, short, word};
+use sctp_control::{valid_offer, negotiate, accept_cookie};
+
+impl Endpoint {
+    pub fn open(&mut self, now: u64) -> bool {
+        if self.terminal || self.phase != state::CLOSED { return false; }
+        self.phase = state::transition(self.phase, state::OPEN, false);
+        let request = Offer {
+            tag: self.local_tag, initial: self.initial, window: self.rx.window(),
+            outgoing: self.streams, incoming: self.streams, cookie: Vec::new(), extensions: PR | RESET,
+        };
+        self.track(init(&request, false), now);
+        true
+    }
+
+    fn configure(&mut self, o: &Offer, path: u16) {
+        self.peer_tag = o.tag;
+        self.path = path;
+        self.rwnd = o.window;
+        self.extensions = o.extensions;
+        self.expected_request = o.initial;
+        self.outbound = vec![0; negotiate(self.streams, o.incoming) as usize];
+        self.rx = Receiver::new(o.initial, negotiate(self.streams, o.outgoing));
+        self.flight.clear();
+    }
+
+    pub(super) fn on_init(&mut self, c: &[u8], path: u16, now: u64) {
+        if self.phase != state::CLOSED { return; }
+        let Some(peer) = offer(c) else { return };
+        let mut cookie = Vec::new();
+        cookie.extend_from_slice(&now.to_be_bytes());
+        put16(&mut cookie, self.local);
+        put16(&mut cookie, self.peer);
+        put32(&mut cookie, self.local_tag);
+        put32(&mut cookie, self.initial);
+        put32(&mut cookie, peer.tag);
+        put32(&mut cookie, peer.initial);
+        put32(&mut cookie, peer.window);
+        put16(&mut cookie, peer.outgoing);
+        put16(&mut cookie, peer.incoming);
+        put32(&mut cookie, peer.extensions as u32);
+        let tag = cookie::mac(&self.key, &cookie);
+        cookie.extend_from_slice(&tag);
+        let response = Offer {
+            tag: self.local_tag, initial: self.initial, window: self.rx.window(),
+            incoming: negotiate(self.streams, peer.outgoing), outgoing: negotiate(self.streams, peer.incoming),
+            cookie, extensions: peer.extensions,
+        };
+        self.emit(path, peer.tag, &init(&response, true));
+    }
+
+    pub(super) fn on_init_ack(&mut self, c: &[u8], tag: u32, path: u16, now: u64) {
+        if self.phase != state::COOKIE_WAIT { return; }
+        let Some(o) = offer(c) else { return };
+        if o.outgoing > self.streams { return; }
+        let next = state::receive(self.phase, state::INIT_ACK, false, tag, self.local_tag, o.tag, false, false);
+        if next != state::COOKIE_ECHOED { return; }
+        self.configure(&o, path);
+        self.phase = next;
+        self.track(chunk(10, 0, &o.cookie), now);
+    }
+
+    pub(super) fn on_cookie(&mut self, b: &[u8], tag: u32, path: u16, now: u64) -> bool {
+        if b.len() != 72 || !(self.phase == state::CLOSED || self.established()) { return false; }
+        let issued = ((word(b, 0) as u64) << 32) | word(b, 4) as u64;
+        let valid = cookie::authentic(&self.key, &b[..40], &b[40..]);
+        if !accept_cookie(valid, issued, now, 60000) || short(b,8) != self.local || short(b,10) != self.peer
+            || word(b,12) != self.local_tag || word(b,16) != self.initial { return false; }
+        let o = Offer {
+            tag: word(b,20), initial: word(b,24), window: word(b,28), outgoing: short(b,32),
+            incoming: short(b,34), extensions: word(b,36) as u8, cookie: Vec::new(),
+        };
+        if !valid_offer(o.tag, o.window, o.outgoing, o.incoming) { return false; }
+        let next = state::receive(self.phase, state::VALID_COOKIE_ECHO, self.busy(), tag,
+                                  self.local_tag, o.tag, false, valid);
+        if next != state::ESTABLISHED { return false; }
+        if self.established() {
+            // A repeated COOKIE ECHO must not rewind either sequence space.
+            if o.tag != self.peer_tag { return false; }
+        } else {
+            self.configure(&o, path);
+            self.phase = next;
+        }
+        self.emit(path, self.peer_tag, &chunk(11, 0, &[]));
+        true
+    }
+}

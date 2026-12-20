@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: Apache-2.0
+//! RFC 9260 §§5, 6, 8.5 and 9.2. All responses go through the datagram queue.
+use super::{state, Endpoint};
+use super::packet::{chunk, sack, short, word, validate};
+
+impl Endpoint {
+    pub(super) fn reply_sack(&mut self, path: u16, duplicate: Option<u32>) {
+        let answer = sack(self.rx.cumulative(), self.rx.window(), &self.rx.gaps(), duplicate);
+        self.emit(path, self.peer_tag, &answer);
+    }
+
+    fn on_data(&mut self, c: &[u8], path: u16, now: u64) {
+        if self.phase < state::ESTABLISHED || self.phase >= state::SHUTDOWN_RECEIVED { return; }
+        let Some(d) = sctp::parse_data(c) else { return };
+        if let Some((_, barrier, stream)) = self.deferred {
+            // Hold new SSNs behind the barrier by withholding their ACK. Our
+            // single-flight peer waits for the reset response before sending.
+            if stream == d.stream && sctp::tsn_before(barrier, d.tsn) { return; }
+        }
+        let duplicate = if self.rx.duplicate(d.tsn) { Some(d.tsn) } else { None };
+        let accepted = self.rx.receive(d.tsn, d.stream, d.sequence.unwrap_or(0),
+            u32::from_be_bytes(d.ppid), d.flags, &c[16..16+d.payload_len]);
+        if accepted && d.stream >= self.inbound_streams() {
+            let error = [0,1,0,8,c[8],c[9],0,0];
+            self.emit(path, self.peer_tag, &chunk(9, 0, &error));
+        }
+        self.reply_sack(path, duplicate);
+        self.check_deferred(path);
+        if self.phase == state::SHUTDOWN_SENT { self.drive_close(now); }
+    }
+
+    fn on_close(&mut self, c: &[u8], tag: u32, reflected: bool, path: u16, now: u64) {
+        if self.phase < state::ESTABLISHED { return; }
+        let event = match c[0] {
+            7 => state::SHUTDOWN,
+            8 => state::SHUTDOWN_ACK,
+            _ => state::SHUTDOWN_COMPLETE,
+        };
+        if c[0] == 7 && !self.acknowledge(word(c, 4), self.rwnd, now) { return; }
+        self.phase = state::receive(self.phase, event, self.busy(), tag,
+                                    self.local_tag, self.peer_tag, reflected, false);
+        if self.phase == state::CLOSED {
+            if c[0] == 8 { self.emit(path, self.peer_tag, &chunk(14, 0, &[])); }
+            self.finish(false);
+        } else if c[0] == 7 {
+            self.drive_close(now);
+        }
+    }
+
+    /// The caller must first match the network source to its configured path.
+    /// Unknown peers, damaged CRCs and stray verification tags have no effect.
+    pub fn input(&mut self, bytes: &[u8], path: u16, now: u64) {
+        if path as usize >= self.paths.len() { return; }
+        let Some(tag) = validate(bytes, self.local, self.peer) else { return };
+        if self.terminal {
+            // RFC 9260 §8.4. A peer can retry SHUTDOWN ACK after loss of COMPLETE.
+            if !self.failed && bytes[12] == 8 && tag == self.local_tag {
+                self.emit(path, tag, &chunk(14, 1, &[]));
+            }
+            return;
+        }
+        let mut offset = 12;
+        while offset < bytes.len() {
+            let Some(header) = sctp::parse_chunk(&bytes[offset..]) else { return };
+            let end = offset + header.extent;
+            let c = &bytes[offset..offset+header.declared as usize];
+            let event = match header.kind {
+                1 => state::INIT,
+                6 => state::ABORT,
+                14 => state::SHUTDOWN_COMPLETE,
+                _ => state::INVALID,
+            };
+            let reflected = (header.kind == 6 || header.kind == 14) && header.flags & 1 != 0;
+            if !state::valid_tag(event, tag, self.local_tag, self.peer_tag, reflected) { return; }
+            if self.phase == state::CLOSED && header.kind != 1 && header.kind != 10 { return; }
+            match header.kind {
+                1 => self.on_init(c, path, now),
+                2 => self.on_init_ack(c, tag, path, now),
+                10 => if !self.on_cookie(&c[4..], tag, path, now) { return; },
+                11 => if self.phase == state::COOKIE_ECHOED {
+                    self.phase = state::receive(self.phase, state::COOKIE_ACK, false, tag,
+                                                self.local_tag, self.peer_tag, false, false);
+                    self.flight.clear();
+                },
+                6 => {
+                    self.finish(true);
+                    return;
+                }
+                7 | 8 | 14 => self.on_close(c, tag, reflected, path, now),
+                0 => self.on_data(&bytes[offset..end], path, now),
+                3 => if self.phase >= state::ESTABLISHED && short(c,12) == 0 {
+                    self.acknowledge(word(c,4), word(c,8), now);
+                },
+                4 => if self.phase >= state::ESTABLISHED {
+                    self.emit(path, self.peer_tag, &chunk(5, 0, &c[4..]));
+                },
+                5 | 9 => {}
+                192 => if self.supports_timed() && c.len() == 12 && self.phase >= state::ESTABLISHED {
+                    self.rx.forward(word(c,4), short(c,8), short(c,10));
+                    self.reply_sack(path, None);
+                    self.check_deferred(path);
+                },
+                130 => if self.supports_reset() && self.phase >= state::ESTABLISHED {
+                    self.on_reset(c, path, now);
+                },
+                _ => {
+                    let (skip, report) = sctp::unknown_chunk_action(header.kind);
+                    if report && c.len() <= 1100 && self.peer_tag != 0 {
+                        let cause = chunk(0, 6, c);
+                        self.emit(path, self.peer_tag, &chunk(9, 0, &cause));
+                    }
+                    if !skip { return; }
+                }
+            }
+            if self.terminal { return; }
+            offset = end;
+        }
+        self.pump(now);
+    }
+}

@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Conservative single-flight scheduler for classic DATA. Separating sent
+//! and acknowledged cursors keeps fragments immutable until the peer ACKs.
+use super::{Endpoint, transport, state, PMDCS, MAX_RECORD};
+use super::packet::{chunk, data, put16, put32, word};
+
+pub(super) struct Path {
+    pub rto: u32,
+    srtt: u32,
+    variance: u32,
+    cwnd: u32,
+    threshold: u32,
+    partial: u32,
+    errors: u32,
+}
+
+impl Path {
+    pub fn new() -> Self {
+        Self {
+            rto: 1000, srtt: 0, variance: 0, cwnd: transport::initial_cwnd(PMDCS),
+            threshold: 65536, partial: 0, errors: 0,
+        }
+    }
+
+    fn acknowledge(&mut self, size: u32, elapsed: u32, retransmitted: bool) {
+        let (srtt, variance, rto) = transport::ack_timing(self.srtt, self.variance, self.rto, elapsed, retransmitted);
+        self.srtt = srtt;
+        self.variance = variance;
+        self.rto = rto;
+        let (cwnd, partial) = transport::increase(self.cwnd, self.threshold, self.partial, size, size, PMDCS);
+        self.cwnd = cwnd;
+        self.partial = partial;
+        self.errors = 0;
+    }
+}
+
+pub(super) struct Record {
+    bytes: Vec<u8>,
+    stream: u16,
+    ssn: u16,
+    ppid: u32,
+    unordered: bool,
+    expires: Option<u64>,
+    cursor: usize,
+    probe: bool,
+}
+
+fn elapsed(now: u64, start: u64) -> u32 {
+    now.saturating_sub(start).min(0xffffffff) as u32
+}
+
+impl Endpoint {
+    /// Returns false under backpressure or when parameters are invalid.
+    /// A deadline requests negotiated ordered PR-SCTP (RFC 3758 §4.1).
+    pub fn send(&mut self, now: u64, stream: u16, ppid: u32, unordered: bool,
+                expires: Option<u64>, bytes: &[u8]) -> bool {
+        if !self.established() || self.busy() || stream >= self.outbound_streams()
+            || bytes.is_empty() || bytes.len() > MAX_RECORD { return false; }
+        if let Some(end) = expires {
+            if !self.supports_timed() || unordered || end <= now { return false; }
+        }
+        let ssn = self.outbound[stream as usize];
+        self.record = Some(Record {
+            bytes: bytes.to_vec(), stream, ssn, ppid, unordered, expires, cursor: 0, probe: false,
+        });
+        self.sent_at = now;
+        self.pump(now);
+        true
+    }
+
+    fn finish_record(&mut self, now: u64) {
+        if let Some(r) = self.record.take() {
+            if !r.unordered { self.outbound[r.stream as usize] = r.ssn.wrapping_add(1); }
+        }
+        self.drive_close(now);
+    }
+
+    fn expired(&self, now: u64) -> bool {
+        if let Some(r) = &self.record {
+            return sctp_control::abandon(self.supports_timed(), r.expires.is_some(), r.expires.unwrap_or(0), now);
+        }
+        false
+    }
+
+    // A single pending TSN suffices because no later DATA was transmitted.
+    fn forward(&mut self, now: u64) {
+        let Some(r) = &mut self.record else { return };
+        r.expires = None;
+        r.cursor = r.bytes.len();
+        let mut b = Vec::new();
+        put32(&mut b, self.cumulative.wrapping_add(1));
+        put16(&mut b, r.stream);
+        put16(&mut b, r.ssn);
+        self.track(chunk(192, 0, &b), now);
+    }
+
+    pub(super) fn pump(&mut self, now: u64) {
+        if !self.flight.is_empty() || self.record.is_none() { return; }
+        if self.expired(now) {
+            self.forward(now);
+            return;
+        }
+        let Some(r) = &mut self.record else { return };
+        let p = &self.paths[self.path as usize];
+        let probe = self.rwnd == 0;
+        let credit = if probe { 1 } else { self.rwnd };
+        let size = sctp_control::fragment_size((r.bytes.len() - r.cursor) as u32, PMDCS-16, credit);
+        if probe {
+            if !transport::may_probe(size, PMDCS, p.cwnd, self.rwnd, elapsed(now, self.sent_at), p.rto) { return; }
+        } else if !transport::may_send(size, PMDCS, p.cwnd, self.rwnd) { return; }
+        r.probe = probe;
+        let end = r.cursor + size as usize;
+        let mut flags = if r.unordered { 4 } else { 0 };
+        if r.cursor == 0 { flags |= 2; }
+        if end == r.bytes.len() { flags |= 1; }
+        let bytes = data(self.cumulative.wrapping_add(1), r.stream, r.ssn, r.ppid, flags, &r.bytes[r.cursor..end]);
+        r.cursor = end;
+        self.track(bytes, now);
+    }
+
+    /// A gap block can never advance a single-flight sender. Stale SACKs
+    /// must not reopen its advertised receive window (RFC 9260 §6.2.1).
+    pub(super) fn acknowledge(&mut self, ack: u32, window: u32, now: u64) -> bool {
+        if ack == self.cumulative {
+            self.rwnd = window;
+            return true;
+        }
+        if self.flight.len() < 8 || !(self.flight[0] == 0 || self.flight[0] == 192)
+            || !transport::ack_valid(self.cumulative, word(&self.flight,4), ack) { return false; }
+        if self.flight[0] == 0 {
+            self.paths[self.path as usize].acknowledge(self.flight.len() as u32,
+                elapsed(now, self.sent_at), self.retries != 0);
+        }
+        self.rwnd = window;
+        self.cumulative = ack;
+        self.flight.clear();
+        self.retries = 0;
+        self.sent_at = now;
+        if let Some(r) = &self.record {
+            if r.cursor == r.bytes.len() { self.finish_record(now); }
+        }
+        true
+    }
+
+    /// RFC 9260 §§6.3.3, 6.4, 8.1. Use only prevalidated destination paths.
+    pub fn tick(&mut self, now: u64) {
+        if self.terminal { return; }
+        if self.flight.is_empty() {
+            self.pump(now);
+            return;
+        }
+        if self.flight[0] == 0 && self.expired(now) {
+            self.forward(now);
+            return;
+        }
+        if now < self.due { return; }
+        let kind = self.flight[0];
+        let probe = kind == 0 && self.record.as_ref().map_or(false, |r| r.probe);
+        let limit = if kind == 1 || kind == 10 { 8 } else { 10 };
+        let (count, exceeded) = transport::fail_count(self.retries, limit);
+        self.retries = count;
+        if exceeded {
+            self.phase = state::transition(self.phase, state::GIVE_UP, self.busy());
+            self.finish(true);
+            return;
+        }
+        let p = &mut self.paths[self.path as usize];
+        p.rto = transport::backoff(p.rto);
+        if kind == 0 && !probe {
+            let (cwnd, threshold) = transport::timeout_window(p.cwnd, PMDCS);
+            p.cwnd = cwnd;
+            p.threshold = threshold;
+            p.partial = 0;
+        }
+        if !probe {
+            let (errors, inactive) = transport::fail_count(p.errors, 5);
+            p.errors = errors;
+            if inactive && self.paths.len() > 1 { self.inactive |= 1 << self.path; }
+            let Some(path) = transport::active_path(self.path, self.paths.len() as u16, self.inactive) else {
+                self.finish(true);
+                return;
+            };
+            self.path = path;
+        }
+        if kind == 7 { self.flight = chunk(7, 0, &self.rx.cumulative().to_be_bytes()); }
+        self.transmit(now);
+    }
+}

@@ -5,6 +5,9 @@ rattle_library(
     visibility = ["//visibility:public"],
     deps = [
         "//library/sctp",
+        "//library/sctp_association",
+        "//library/sctp_delivery",
+        "//library/sctp_transport",
         "//library/sctp_control",
         "//library/std",
     ],

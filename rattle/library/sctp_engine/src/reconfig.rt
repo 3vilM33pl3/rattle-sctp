@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: Apache-2.0
+//! RFC 6525 §§4.1, 4.4 and 5.2.2. One outgoing stream per reset.
+//! Only one request can be outstanding. Deny unsupported requests explicitly.
+use super::Endpoint;
+use super::packet::{chunk, short, word, put16, put32};
+
+impl Endpoint {
+    pub fn reset_stream(&mut self, stream: u16, now: u64) -> bool {
+        if !self.established() || !self.supports_reset() || self.busy() || stream >= self.outbound_streams() {
+            return false;
+        }
+        let mut b = Vec::new();
+        put16(&mut b, 13);
+        put16(&mut b, 18);
+        put32(&mut b, self.next_request);
+        put32(&mut b, self.expected_request.wrapping_sub(1));
+        put32(&mut b, self.cumulative);
+        put16(&mut b, stream);
+        self.resetting = Some(stream);
+        self.track(chunk(130, 0, &b), now);
+        true
+    }
+
+    fn respond(&mut self, path: u16, request: u32, result: u32) {
+        let mut b = vec![0,16,0,12];
+        put32(&mut b, request);
+        put32(&mut b, result);
+        self.emit(path, self.peer_tag, &chunk(130, 0, &b));
+    }
+
+    fn decide(&mut self, path: u16, request: u32, result: u32) {
+        self.last_response = Some((request, result));
+        self.expected_request = request.wrapping_add(1);
+        self.deferred = None;
+        self.respond(path, request, result);
+    }
+
+    pub(super) fn check_deferred(&mut self, path: u16) {
+        let Some((request, barrier, stream)) = self.deferred else { return };
+        if sctp_control::reset_ready(self.supports_reset(), self.expected_request, request,
+                                    self.rx.cumulative(), barrier) {
+            let result = if self.rx.reset_stream(stream) { 1 } else { 2 };
+            self.decide(path, request, result);
+        }
+    }
+
+    pub(super) fn on_reset(&mut self, c: &[u8], path: u16, now: u64) {
+        if c.len() < 12 { return; }
+        let kind = short(c, 4);
+        let size = short(c, 6);
+        if size < 8 || size as usize + 4 > c.len() || sctp::padded_length(size)+4 < c.len() { return; }
+        let request = word(c, 8);
+        if kind == 16 {
+            if size != 12 || request != self.next_request { return; }
+            let Some(stream) = self.resetting else { return };
+            let result = word(c, 12);
+            if result == 6 { return; }
+            if result == 1 { self.outbound[stream as usize] = 0; }
+            self.next_request = self.next_request.wrapping_add(1);
+            self.resetting = None;
+            self.flight.clear();
+            self.drive_close(now);
+            return;
+        }
+        if let Some((last, result)) = self.last_response {
+            if last == request {
+                self.respond(path, request, result);
+                return;
+            }
+        }
+        if request != self.expected_request {
+            self.respond(path, request, 5);
+            return;
+        }
+        if self.deferred.is_some() {
+            self.respond(path, request, 6);
+            return;
+        }
+        if kind != 13 || size != 18 || short(c, 20) >= self.inbound_streams() {
+            self.decide(path, request, 2);
+            return;
+        }
+        self.deferred = Some((request, word(c, 16), short(c, 20)));
+        self.check_deferred(path);
+        if self.deferred.is_some() { self.respond(path, request, 6); }
+    }
+}
