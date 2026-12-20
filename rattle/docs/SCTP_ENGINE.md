@@ -26,9 +26,16 @@ The [packet tests](../library/sctp_engine/src/tests.rt) connect two endpoints us
 
 ### Test loss recovery against Linux SCTP
 
-The [peer script](../tests/library/net/sctp_engine_peer/peers.sh) builds the [Rust](../tests/library/net/sctp_engine_peer/peer.rs) and [Go](../tests/library/net/sctp_engine_peer/peer.go) servers with the supplied toolchains. Each runs in a fresh Linux user and network namespace. Both servers use the Linux SCTP stack. The [Rattle client](../tests/library/net/sctp_engine_peer/src/main.rt) drives `Endpoint` directly over UDP so it can deliberately drop one outgoing datagram.
+The [peer script](../tests/library/net/sctp_engine_peer/peers.sh) builds the [Rust](../tests/library/net/sctp_engine_peer/peer.rs) and [Go](../tests/library/net/sctp_engine_peer/peer.go) servers with the supplied toolchains. Each runs in a fresh Linux user and network namespace. Both servers use the Linux SCTP stack. The [Rattle client](../tests/library/net/sctp_engine_peer/src/main.rt) drives `Endpoint` directly through one UDP socket on `127.0.0.3`. Each server accepts SCTP on `127.0.0.1` and `127.0.0.2` at SCTP port 29051. Rust binds both addresses with `SctpListener::bind_multi`. In this Go tree, `BindAddrs` belongs to `SCTPConn`. The Go fixture binds its listener on the first address, then calls Linux `SCTP_SOCKOPT_BINDX_ADD` through `SyscallConn` to add the second before accepting a connection.
 
-The client sends `rattle` followed by a 16 KiB record on stream 1 with payload protocol identifier (PPID) `0x01020304`. It checks that at least four chunks are outstanding, withholds the first DATA fragment of the second record and checks the retransmitted packet byte for byte. Each server verifies both record boundaries, stream numbers, PPIDs and every payload byte before replying. The client checks the reply and closes the association. The server checks for end of file.
+Both records use stream 1 and payload protocol identifier (PPID) `0x01020304`. Each run exercises the following sequence.
+
+1. The client withholds a HEARTBEAT to the primary and waits for the timeout to move traffic to the alternate. It sends `rattle` to the alternate.
+2. After the first record is acknowledged, the client sends a fresh HEARTBEAT to the primary. It waits for recovery, sends a 16 KiB record on the primary and checks that at least four chunks are outstanding.
+3. The client withholds the first DATA fragment of that record and checks the retransmission byte for byte. The server checks both record boundaries, stream numbers, PPIDs and every payload byte before replying.
+4. The client checks the reply and closes the association. The server checks for end of file.
+
+The client injects both losses locally. The test exercises two destination addresses inside a namespace and keeps the loopback interface up.
 
 ```sh
 bazel build --define checked=off //tests/library/net/sctp_engine_peer

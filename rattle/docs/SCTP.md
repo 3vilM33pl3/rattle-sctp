@@ -14,7 +14,7 @@ The native socket API adapts [3vilM33pl3/rust-sctp at `b81351507`](https://githu
 |---|---|---|
 | [Packet tests](../library/sctp_engine/src/tests.rt) | User-space engine, in-memory datagrams | Rattle user-space engine |
 | [UDP loopback](../tests/library/net/sctp_engine_udp.rt) | User-space engine over ordinary UDP | Rattle user-space engine |
-| [16 KiB loss recovery](SCTP_ENGINE.md#test-loss-recovery-against-linux-sctp) | User-space engine over ordinary UDP | Rust and Go servers, both using Linux SCTP with UDP encapsulation |
+| [Failover and 16 KiB loss recovery](SCTP_ENGINE.md#test-loss-recovery-against-linux-sctp) | User-space engine over ordinary UDP | Rust and Go servers, both using Linux SCTP with UDP encapsulation |
 | [Native interoperation](../tests/library/net/sctp_interop/run.sh) | Native Linux SCTP socket | Rust server using Linux SCTP |
 
 ## Bootstrap from scratch
@@ -64,7 +64,7 @@ tests/library/net/check-sctp.sh --rust-stage1 /path/to/rust-sctp/build/host/stag
 tests/library/net/check-sctp.sh --udp --rust-stage1 /path/to/rust-sctp/build/host/stage1 --go-root /path/to/go-sctp
 ```
 
-Pass `--udp` to run the native UDP encapsulation fixture in a private network namespace. Pass `--rust-stage1 PATH` to build and run the native Rust interoperation peer with `PATH/bin/rustc`. Supplying both `--rust-stage1` and `--go-root` adds [16 KiB loss recovery](SCTP_ENGINE.md#test-loss-recovery-against-linux-sctp) against the Rust and Go peers.
+Pass `--udp` to run the native UDP encapsulation fixture in a private network namespace. Pass `--rust-stage1 PATH` to build and run the native Rust interoperation peer with `PATH/bin/rustc`. Supplying both `--rust-stage1` and `--go-root` adds [failover and 16 KiB loss recovery](SCTP_ENGINE.md#test-loss-recovery-against-linux-sctp) against the Rust and Go peers.
 
 The entry point uses Bazel's `--define checked=off` for local checking and `--nocache_test_results` to rerun the test actions.
 
