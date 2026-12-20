@@ -3,6 +3,7 @@ load("//bazel:rules.bzl", "rattle_library", "rattle_test")
 rattle_library(
     name = "sctp_engine",
     visibility = ["//visibility:public"],
+    test_deps = ["//library/sctp_lifecycle"],
     deps = [
         "//library/sctp",
         "//library/sctp_association",

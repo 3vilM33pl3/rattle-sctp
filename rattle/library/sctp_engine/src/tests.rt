@@ -741,3 +741,127 @@ fn acknowledged_window_probe_clears_path_and_association_errors() {
     assert!(!a.busy() && a.path_errors(0) == Some(0) && a.association_errors == 0);
     assert_eq!(a.paths[0].rto,2000);
 }
+
+// Check both endpoints after each live input, including the common case
+// where the receiver is complete but the sender still has retained bytes.
+fn check_session(a: &Endpoint, b: &Endpoint, setup: &[(u8,u32,bool)],
+                 traffic: &[(u32,bool,u32)], ending: &[(u8,u32,bool)]) {
+    let (phases,(sent,next,gaps)) = sctp_lifecycle::session((11,22),2,setup,traffic,ending);
+    assert_eq!(phases,(a.state(),b.state()));
+    assert_eq!(sent,a.retained.cumulative().wrapping_sub(0xfffffffe));
+    if b.state() >= state::ESTABLISHED || b.finished() {
+        assert_eq!(next,b.rx.cumulative().wrapping_sub(0xfffffffe));
+        let mut mask = 0u64;
+        for (lo,hi) in b.rx.gaps() {
+            for offset in lo..=hi { mask |= 1u64 << (offset-1); }
+        }
+        assert_eq!(gaps,mask);
+    }
+}
+
+#[test]
+fn live_session_agrees_through_loss_drain_and_reflection() {
+    // Independently drop COOKIE ACK, both DATA and their SACKs, and
+    // COMPLETE. Reverse the original frames and serve actual timer retries.
+    for loss in 0u32..64 {
+        let (mut a,mut b) = pair();
+        let mut setup = Vec::new();
+        let mut traffic = Vec::new();
+        let mut ending = Vec::new();
+        assert!(a.set_heartbeat(0,None,0) && a.set_heartbeat(1,None,0));
+        assert!(a.open(0));
+        deliver(&mut a,&mut b,1);
+        check_session(&a,&b,&setup,&traffic,&ending);
+        let init_ack = b.take_packet().unwrap();
+        setup.push((init_ack.bytes[12],word(&init_ack.bytes,4),false));
+        a.input(&init_ack.bytes,init_ack.path,2);
+        check_session(&a,&b,&setup,&traffic,&ending);
+        let echo = a.take_packet().unwrap();
+        setup.push((echo.bytes[12],word(&echo.bytes,4),true));
+        b.input(&echo.bytes,echo.path,3);
+        check_session(&a,&b,&setup,&traffic,&ending);
+        if loss & 16 != 0 {
+            b.take_packet().unwrap();
+            a.tick(1002);
+            let resend = a.take_packet().unwrap();
+            assert_eq!(resend.bytes,echo.bytes);
+            setup.push((resend.bytes[12],word(&resend.bytes,4),true));
+            b.input(&resend.bytes,resend.path,1003);
+            check_session(&a,&b,&setup,&traffic,&ending);
+        }
+        let cookie_ack = b.take_packet().unwrap();
+        setup.push((cookie_ack.bytes[12],word(&cookie_ack.bytes,4),false));
+        a.input(&cookie_ack.bytes,cookie_ack.path,1004);
+        let mut payload = vec![7u8; 1800];
+        payload[1135] = 11;
+        payload[1136] = 99;
+        assert!(a.send(1005,1,91,false,None,&payload));
+        assert!(a.shutdown(1006));
+        check_session(&a,&b,&setup,&traffic,&ending);
+        let mut first = true;
+        let mut now = 1007;
+        let mut delivered = false;
+        let mut originals = Vec::new();
+        while a.busy() {
+            assert!(!a.failed() && now < 700000);
+            let mut batch = Vec::new();
+            while let Some(d) = a.take_packet() {
+                if first { originals.push(d.bytes.clone()); }
+                batch.push(d);
+            }
+            while let Some(d) = batch.pop() {
+                let index = word(&d.bytes,16).wrapping_sub(0xffffffff);
+                assert_eq!(d.bytes,originals[index as usize]);
+                let arrives = !first || loss & (1 << (index*2)) == 0;
+                let ack = arrives && (!first || loss & (2 << (index*2)) == 0);
+                traffic.push((index,arrives,0));
+                if arrives {
+                    b.input(&d.bytes,d.path,now);
+                    check_session(&a,&b,&setup,&traffic,&ending);
+                    let reply = b.take_packet().unwrap();
+                    if ack {
+                        traffic.push((index,false,2));
+                        a.input(&reply.bytes,reply.path,now+1);
+                    }
+                }
+                check_session(&a,&b,&setup,&traffic,&ending);
+                if let Some(m) = b.pop() {
+                    assert!(!delivered && m.payload == payload && m.sequence == Some(0));
+                    delivered = true;
+                }
+                assert_eq!(delivered,b.rx.cumulative() == 0);
+                now += 2;
+            }
+            first = false;
+            if a.outbox.is_empty() && a.busy() {
+                now += 70000;
+                a.tick(now);
+            }
+        }
+        assert!(delivered && b.pop().is_none() && a.unconfirmed_chunks() == 0);
+        let shutdown = a.take_packet().unwrap();
+        ending.push((shutdown.bytes[12],word(&shutdown.bytes,4),false));
+        b.input(&shutdown.bytes,shutdown.path,now);
+        check_session(&a,&b,&setup,&traffic,&ending);
+        let ack = b.take_packet().unwrap();
+        ending.push((ack.bytes[12],word(&ack.bytes,4),false));
+        a.input(&ack.bytes,ack.path,now+1);
+        check_session(&a,&b,&setup,&traffic,&ending);
+        if loss & 32 != 0 {
+            a.take_packet().unwrap();
+            now += 70000;
+            b.tick(now);
+            let retry = b.take_packet().unwrap();
+            ending.push((retry.bytes[12],word(&retry.bytes,4),false));
+            a.input(&retry.bytes,retry.path,now+1);
+            check_session(&a,&b,&setup,&traffic,&ending);
+        }
+        let complete = a.take_packet().unwrap();
+        let reflected = complete.bytes[13] & 1 != 0;
+        assert_eq!(reflected,loss & 32 != 0);
+        ending.push((complete.bytes[12],word(&complete.bytes,4),reflected));
+        b.input(&complete.bytes,complete.path,now+2);
+        check_session(&a,&b,&setup,&traffic,&ending);
+        assert!(a.finished() && !a.failed() && b.finished() && !b.failed());
+    }
+}
