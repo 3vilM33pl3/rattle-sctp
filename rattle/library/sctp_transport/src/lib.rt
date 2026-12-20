@@ -1,0 +1,64 @@
+//! SCTP sender decisions for one outstanding DATA chunk. All window sizes
+//! are in bytes. The mtu argument denotes PMDCS, including the DATA header.
+//! Keep a separate congestion window and RTT estimator per destination.
+
+#[cfg(test)]
+mod tests;
+
+/// RFC 9260 §§1.6, 6.2.1. This tests cumulative advancement, not whether
+/// a SACK with the same cumulative point can carry a window update.
+#[total]
+pub fn ack_valid(cumulative: u32, sent: u32, ack: u32) -> bool
+    ensures { result ≡ specs.advances cumulative sent ack }
+{
+    sent == cumulative.wrapping_add(1) && ack == sent
+}
+
+#[total]
+fn fits(payload: u32, mtu: u32, cwnd: u32) -> bool
+    ensures { result ≡ specs.fits payload mtu cwnd }
+{
+    if payload == 0 || payload > 65519 {
+        return false;
+    }
+    let size = (payload + 19) / 4 * 4;
+    size <= mtu && size <= cwnd
+}
+
+/// RFC 9260 §6.1 A/B. For fresh DATA with no outstanding chunks.
+#[total]
+pub fn may_send(payload: u32, mtu: u32, cwnd: u32, rwnd: u32) -> bool
+    ensures { result ≡ (specs.fits payload mtu cwnd && leb payload rwnd) }
+{
+    fits(payload, mtu, cwnd) && payload <= rwnd
+}
+
+/// RFC 9260 §6.1 A. Use only without outstanding DATA. Back off the
+/// probe timer separately from congestion control on an unanswered probe.
+#[total]
+pub fn may_probe(payload: u32, mtu: u32, cwnd: u32, rwnd: u32, elapsed: u32, rto: u32) -> bool
+    ensures {
+        result ≡ (eqb rwnd 0 && leb (max rto 1000) elapsed && specs.fits payload mtu cwnd)
+    }
+{
+    rwnd == 0 && elapsed >= rto && elapsed >= 1000 && fits(payload, mtu, cwnd)
+}
+
+/// RFC 9260 §§6.3.3 E2, 16. RTO is in milliseconds.
+#[total]
+pub fn backoff(rto: u32) -> u32
+    ensures { result ≡ specs.double_timeout rto }
+    ensures limits { (1000 ≤ result) × (result ≤ 60000) }
+{
+    if rto >= 30000 { 60000 } else if rto < 500 { 1000 } else { 2 * rto }
+}
+
+/// RFC 9260 §§6.4, 6.4.1. Rotate among the caller's active addresses.
+/// Empty lists return zero as a sentinel. Do not index an empty list.
+#[total]
+pub fn next_path(path: u16, count: u16) -> u16
+    ensures { result ≡ specs.alternate path count }
+    ensures valid { 0 < count → result < count }
+{
+    if path as u32 + 1 < count as u32 { path + 1 } else { 0 }
+}

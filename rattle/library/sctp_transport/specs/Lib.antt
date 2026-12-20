@@ -1,0 +1,50 @@
+-- RFC 9260 sender model. The only possible outstanding TSN is the
+-- successor of the latest cumulative acknowledgement (modulo 2^32).
+from Prim.Native.Nat use min, max, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub successor : ℕ → ℕ
+successor cumulative = (cumulative + 1) % 2 ^ 32
+
+-- RFC 9260 §§1.6, 6.2.1. Only a new cumulative ACK may free DATA.
+abbrev pub advances : ℕ → ℕ → ℕ → Bool
+advances cumulative sent ack = eqb sent (successor cumulative) && eqb ack sent
+
+pub ack_exact : (base sent ack : ℕ) → advances base sent ack ≡ true →
+    (ack ≡ sent) × (ack ≡ successor base)
+ack_exact base sent ack accept = grind
+
+pub no_repeat : (base sent ack : ℕ) → advances base sent ack ≡ true →
+    advances ack sent ack ≡ false
+no_repeat base sent ack accept = grind
+
+-- RFC 9260 §§3.3.1, 6.1 and 6.2.1. Account for padded DATA bytes on
+-- the path, and for the user data alone against receiver credit.
+abbrev pub extent : ℕ → ℕ
+extent n = (n + 19) / 4 * 4
+
+abbrev pub fits : ℕ → ℕ → ℕ → Bool
+fits n mtu cwnd = ltb 0 n && leb n 65519 && leb (extent n) mtu && leb (extent n) cwnd
+
+pub no_overbook : (n mtu cwnd : ℕ) → fits n mtu cwnd ≡ true →
+    (0 < n) × (n + 16 ≤ 65535) × (n + 16 ≤ extent n) × (extent n ≤ min mtu cwnd)
+no_overbook n mtu cwnd ok = grind
+
+-- RFC 9260 §§6.3.3 E2, 16. Transport times use milliseconds.
+abbrev pub double_timeout : ℕ → ℕ
+double_timeout old = max 1000 (min 60000 (old * 2))
+
+pub bounded_backoff : (old : ℕ) → old ≤ 60000 →
+    (old ≤ double_timeout old) × (1000 ≤ double_timeout old) × (double_timeout old ≤ 60000)
+bounded_backoff old valid = grind
+
+-- RFC 9260 §6.4. The engine supplies the currently eligible paths.
+abbrev pub alternate : ℕ → ℕ → ℕ
+alternate path count = cond (ltb (path + 1) count) (path + 1) 0
+
+pub different_path : (path count : ℕ) → path < count → 1 < count →
+    (alternate path count < count) × (alternate path count ≡ path → ⊥)
+different_path path count valid multi = grind

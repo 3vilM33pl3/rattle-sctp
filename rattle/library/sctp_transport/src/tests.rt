@@ -1,0 +1,38 @@
+use super::*;
+
+#[test]
+fn only_the_outstanding_tsn_can_advance() {
+    assert!(ack_valid(0xffffffff, 0, 0));
+    assert!(!ack_valid(0xffffffff, 0, 0xffffffff));
+    assert!(!ack_valid(0xffffffff, 0, 1));
+    assert!(!ack_valid(2, 4, 4));
+    assert!(!ack_valid(9, 10, 0x80000009));
+}
+
+#[test]
+fn flow_control_and_zero_window_probes() {
+    assert!(may_send(1, 20, 20, 1));
+    assert!(!may_send(1, 19, 20, 1));
+    assert!(!may_send(1, 20, 19, 1));
+    assert!(!may_send(1, 20, 20, 0));
+    assert!(!may_send(0, 20, 20, 20));
+    assert!(!may_send(65520, 65536, 65536, 65536));
+    assert!(may_send(65519, 65536, 65536, 65536));
+    assert!(may_probe(1, 20, 20, 0, 1000, 1000));
+    assert!(!may_probe(1, 20, 20, 0, 999, 1000));
+    assert!(!may_probe(1, 20, 20, 0, 1000, 2000));
+    assert!(!may_probe(1, 20, 20, 1, 1000, 1000));
+}
+
+#[test]
+fn backoff_and_rotation() {
+    assert_eq!(backoff(1000), 2000);
+    assert_eq!(backoff(29999), 59998);
+    assert_eq!(backoff(32000), 60000);
+    assert_eq!(backoff(0xffffffff), 60000);
+    assert_eq!(next_path(0, 1), 0);
+    assert_eq!(next_path(0, 3), 1);
+    assert_eq!(next_path(1, 3), 2);
+    assert_eq!(next_path(2, 3), 0);
+    assert_eq!(next_path(65535, 0), 0);
+}
