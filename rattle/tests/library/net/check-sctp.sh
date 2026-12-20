@@ -53,7 +53,7 @@ fi
 # Check the normative inventory and re-elaborate each model without a proof cache.
 python3 tests/library/net/coverage/check.py
 antt=$PWD/build/cargo/release/antt
-crates=(sctp sctp_association sctp_control sctp_delivery sctp_transport sctp_window sctp_exchange sctp_engine)
+crates=(sctp sctp_association sctp_control sctp_delivery sctp_transport sctp_window sctp_exchange sctp_path sctp_engine)
 build_targets=(//library/std)
 test_targets=(//tests/library/net:sctp_engine_udp_test)
 for crate in "${crates[@]}"; do

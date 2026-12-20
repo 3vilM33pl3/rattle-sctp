@@ -41,10 +41,10 @@ jobs:
       - name: Build the pinned AnTT checker
         working-directory: antt
         run: cargo build --locked --release --package antt
-      - name: Check the eight SCTP specifications without cached proofs
+      - name: Check the nine SCTP specifications without cached proofs
         shell: bash
         run: |
           checker="$PWD/antt/target/release/antt"
-          for crate in sctp sctp_association sctp_control sctp_delivery sctp_transport sctp_window sctp_exchange sctp_engine; do
+          for crate in sctp sctp_association sctp_control sctp_delivery sctp_transport sctp_window sctp_exchange sctp_path sctp_engine; do
             (cd "rattle/library/$crate" && "$checker" check --no-cache specs)
           done
