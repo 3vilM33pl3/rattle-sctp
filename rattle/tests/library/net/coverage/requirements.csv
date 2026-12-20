@@ -285,7 +285,7 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/3.3.2/23,1421,SHOULD,unmapped,,,,
 9260/3.3.2/24,1423,MUST NOT,unmapped,,,,
 9260/3.3.2/25,1428,SHOULD,unmapped,,,,
-9260/3.3.2.1/01,1435,MUST,unmapped,,,,
+9260/3.3.2.1/01,1435,MUST,partial,Append IPv4 and IPv6 address parameters after the fixed fields in INIT,library/sctp_engine/src/packet.rt#init,,library/sctp_engine/src/tests.rt#advertised_paths_exclude_wildcard_multicast_and_mapped_addresses
 9260/3.3.2.1.2/01,1470,MUST NOT,partial,Reject IPv4-mapped IPv6 addresses before advertising a local path,library/sctp_engine/src/handshake.rt#add_local_address,,library/sctp_engine/src/tests.rt#advertised_paths_exclude_wildcard_multicast_and_mapped_addresses
 9260/3.3.2.1.2/02,1471,SHOULD,partial,Encode local IPv4 addresses in type 5 parameters in INIT and INIT ACK,library/sctp_engine/src/packet.rt#init,,library/sctp_engine/src/tests.rt#advertised_paths_exclude_wildcard_multicast_and_mapped_addresses
 9260/3.3.2.1.2/03,1493,MUST,unmapped,,,,
@@ -336,7 +336,7 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/3.3.4/02,1826,SHOULD,partial,Emit bounded contiguous gap runs from one bitmap,library/sctp_delivery/src/lib.rt#gaps,library/sctp_delivery/specs/Lib.antt#sack_exact,library/sctp_delivery/src/tests.rt#full_window_reversed_across_wrap
 9260/3.3.4/03,1926,MUST,partial,Form the cumulative TSN and gap fields from one receiver snapshot,library/sctp_engine/src/receipt.rt#report,library/sctp_engine/src/receipt.rt#report:cumulative,library/sctp_engine/src/tests.rt#data_gap_and_duplicate_sack
 9260/3.3.5/01,1955,SHOULD,partial,Check an idle destination with a heartbeat and detect a missed reply,library/sctp_engine/src/heartbeat.rt#monitor_paths,,library/sctp_engine/src/tests.rt#idle_primary_fails_over_then_recovers_once
-9260/3.3.5/02,2001,SHOULD,unmapped,,,,
+9260/3.3.5/02,2001,SHOULD,partial,Encode the destination path index and current millisecond timestamp in a probe,library/sctp_engine/src/heartbeat.rt#heartbeat,,library/sctp_engine/src/tests.rt#verification_bursts_rotate_and_encode_identity
 9260/3.3.5/03,2009,MUST,partial,Include a 128-bit nonce in the probe and change it on retry,library/sctp_engine/src/heartbeat.rt#heartbeat,,library/sctp_engine/src/tests.rt#only_a_fresh_path_bound_echo_confirms
 9260/3.3.6/01,2015,MUST,partial,Send HEARTBEAT ACK to the ingress path in COOKIE-ECHOED,library/sctp_engine/src/input.rt#input,,library/sctp_engine/src/tests.rt#echo_is_exact_in_cookie_echoed_and_stops_after_shutdown
 9260/3.3.6/02,2041,MUST,partial,Echo the entire Heartbeat Info parameter in the reply,library/sctp_engine/src/input.rt#input,,library/sctp_engine/src/tests.rt#echo_is_exact_in_cookie_echoed_and_stops_after_shutdown
@@ -498,7 +498,7 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/5.3.1/02,3416,MUST NOT,unmapped,,,,
 9260/5.3.1/03,3417,MUST,unmapped,,,,
 9260/5.4/01,3454,MAY,partial,Retry verification after an RTO with a fresh nonce without charging the association,library/sctp_engine/src/heartbeat.rt#monitor_paths,library/sctp_path/specs/Lib.antt#association_scope,library/sctp_engine/src/tests.rt#only_a_fresh_path_bound_echo_confirms
-9260/5.4/02,3464,SHOULD,unmapped,,,,
+9260/5.4/02,3464,SHOULD,partial,Limit automatic verification to one probe per selected path RTO and rotate among waiting paths,library/sctp_engine/src/heartbeat.rt#monitor_paths,,library/sctp_engine/src/tests.rt#verification_bursts_rotate_and_encode_identity
 9260/5.4/03,3468,MAY,partial,Emit one confirmation event for a matching live echo and consume the pending probe,library/sctp_engine/src/heartbeat.rt#on_heartbeat_ack,library/sctp_engine/src/policy.rt#accept_echo:consumed,library/sctp_engine/src/tests.rt#only_a_fresh_path_bound_echo_confirms
 9260/5.4/04,3471,MUST NOT,partial,Release retained DATA for transmission only with a confirmed active path,library/sctp_engine/src/retained.rt#routed,library/sctp_engine/src/retained.rt#routed:route,library/sctp_engine/src/tests.rt#no_active_path_preserves_data_until_an_echo
 9260/5.4/05,3474,MAY,partial,Probe a passive alternate with a nonce before permitting ordinary DATA,library/sctp_engine/src/heartbeat.rt#heartbeat,,library/sctp_engine/src/tests.rt#only_a_fresh_path_bound_echo_confirms
@@ -712,12 +712,12 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/7.3/05,4803,SHOULD,unmapped,,,,
 9260/8.1/01,4812,SHOULD,partial,Charge heartbeat misses only to the selected confirmed path,library/sctp_path/src/lib.rt#counts_against_association,library/sctp_path/src/lib.rt#counts_against_association:unnamed,library/sctp_path/src/tests.rt#association_charged_only_on_selected_confirmed_path
 9260/8.1/02,4818,SHOULD NOT,partial,An alternate path missing a heartbeat does not charge the association,library/sctp_path/src/lib.rt#counts_against_association,library/sctp_path/src/lib.rt#counts_against_association:unnamed,library/sctp_path/src/tests.rt#association_charged_only_on_selected_confirmed_path
-9260/8.1/03,4823,SHOULD,unmapped,,,,
-9260/8.1/04,4823,SHALL,unmapped,,,,
-9260/8.1/05,4825,SHOULD,unmapped,,,,
-9260/8.1/06,4830,MUST,unmapped,,,,
+9260/8.1/03,4823,SHOULD,partial,Fail the association when consecutive charged heartbeats exceed the limit across two paths,library/sctp_engine/src/heartbeat.rt#miss,library/sctp_transport/src/lib.rt#fail_count:unnamed,library/sctp_engine/src/tests.rt#heartbeat_exhaustion_and_disabled_idle_monitoring
+9260/8.1/04,4823,SHALL,partial,Reject new DATA after heartbeat retry exhaustion closes the association,library/sctp_engine/src/sender.rt#send,library/sctp_engine/src/policy.rt#admissible:established,library/sctp_engine/src/tests.rt#heartbeat_exhaustion_and_disabled_idle_monitoring
+9260/8.1/05,4825,SHOULD,partial,Expose terminal failure to the caller after exhausting the heartbeat retry budget,library/sctp_engine/src/lib.rt#failed,,library/sctp_engine/src/tests.rt#heartbeat_exhaustion_and_disabled_idle_monitoring
+9260/8.1/06,4830,MUST,partial,Clear association errors when a SACK newly credits the retransmitted DATA on an alternate,library/sctp_engine/src/heartbeat.rt#reachable,,library/sctp_engine/src/tests.rt#no_active_path_preserves_data_until_an_echo
 9260/8.1/07,4833,SHOULD,partial,Reset association errors on a valid heartbeat reply with no outstanding DATA,library/sctp_engine/src/heartbeat.rt#on_heartbeat_ack,,library/sctp_engine/src/tests.rt#idle_primary_fails_over_then_recovers_once
-9260/8.1/08,4834,MAY,unmapped,,,,
+9260/8.1/08,4834,MAY,partial,Keep the association error count on heartbeat recovery while retained DATA remains outstanding,library/sctp_engine/src/heartbeat.rt#on_heartbeat_ack,,library/sctp_engine/src/tests.rt#no_active_path_preserves_data_until_an_echo
 9260/8.2/01,4841,SHOULD,partial,Store a failure counter in each destination's health state,library/sctp_path/src/lib.rt#errors,library/sctp_path/src/lib.rt#errors:unnamed,library/sctp_path/src/tests.rt#threshold_freezes_until_ack
 9260/8.2/02,4850,SHOULD,partial,Mark a path down on the first miss beyond its limit,library/sctp_path/src/lib.rt#miss,library/sctp_path/src/lib.rt#miss:threshold,library/sctp_path/src/tests.rt#threshold_freezes_until_ack
 9260/8.2/03,4851,SHOULD,partial,Queue an Inactive event when a DATA timeout crosses the path threshold,library/sctp_engine/src/heartbeat.rt#miss,,tests/library/net/sctp_engine_udp.rt#multihomed_failover
@@ -734,15 +734,15 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/8.3/06,4922,SHOULD,partial,Report an inactive primary after its heartbeat misses cross the limit,library/sctp_engine/src/heartbeat.rt#miss,,library/sctp_engine/src/tests.rt#idle_primary_fails_over_then_recovers_once
 9260/8.3/07,4924,SHOULD,partial,Continue to probe an inactive primary with idle monitoring enabled,library/sctp_engine/src/heartbeat.rt#monitor_paths,,library/sctp_engine/src/tests.rt#idle_primary_fails_over_then_recovers_once
 9260/8.3/08,4925,SHOULD,partial,Freeze the error count while inactive,library/sctp_path/src/lib.rt#miss,library/sctp_path/src/lib.rt#miss:frozen,library/sctp_path/src/tests.rt#threshold_freezes_until_ack
-9260/8.3/09,4928,SHOULD,unmapped,,,,
+9260/8.3/09,4928,SHOULD,partial,Identify the probed destination by its stable path index alongside the send time,library/sctp_engine/src/heartbeat.rt#heartbeat,,library/sctp_engine/src/tests.rt#verification_bursts_rotate_and_encode_identity
 9260/8.3/10,4935,SHOULD,unmapped,,,,
 9260/8.3/11,4940,SHOULD,partial,Queue an immediate HEARTBEAT ACK preserving the Info TLV and a trailing TLV,library/sctp_engine/src/input.rt#input,,library/sctp_engine/src/tests.rt#echo_is_exact_in_cookie_echoed_and_stops_after_shutdown
 9260/8.3/12,4946,SHOULD,partial,Consume an exact timely reply once and clear path errors while ignoring stale or mismatched replies,library/sctp_engine/src/policy.rt#accept_echo,library/sctp_engine/src/policy.rt#accept_echo:consumed,library/sctp_engine/src/tests.rt#only_a_fresh_path_bound_echo_confirms
 9260/8.3/13,4949,SHOULD,partial,Report recovery of a previously inactive UDP path to the caller,library/sctp_engine/src/heartbeat.rt#take_path_event,,tests/library/net/sctp_engine_udp.rt#multihomed_failover
 9260/8.3/14,4952,SHOULD,partial,Clear association errors when a valid heartbeat restores an idle primary,library/sctp_engine/src/heartbeat.rt#on_heartbeat_ack,,library/sctp_engine/src/tests.rt#idle_primary_fails_over_then_recovers_once
-9260/8.3/15,4955,SHOULD,unmapped,,,,
+9260/8.3/15,4955,SHOULD,partial,Use the elapsed time of a validated heartbeat to sample that path's RTT,library/sctp_engine/src/heartbeat.rt#on_heartbeat_ack,library/sctp_transport/src/lib.rt#ack_timing:sample,library/sctp_engine/src/tests.rt#only_a_fresh_path_bound_echo_confirms
 9260/8.3/16,4960,RECOMMENDED,partial,Bound idle heartbeat jitter within half of the path RTO,library/sctp_path/src/lib.rt#delay,library/sctp_path/specs/Lib.antt#jitter_bounds,library/sctp_path/src/tests.rt#jitter_rounds_inward_even_at_word_limits
-9260/8.3/17,4969,SHOULD,unmapped,,,,
+9260/8.3/17,4969,SHOULD,partial,Send one automatic heartbeat per timer opportunity while several alternate paths await verification,library/sctp_engine/src/heartbeat.rt#monitor_paths,,library/sctp_engine/src/tests.rt#verification_bursts_rotate_and_encode_identity
 9260/8.3/18,4974,SHOULD,unmapped,,,,
 9260/8.4/01,4996,SHOULD,unmapped,,,,
 9260/8.4/02,4998,MUST,unmapped,,,,
