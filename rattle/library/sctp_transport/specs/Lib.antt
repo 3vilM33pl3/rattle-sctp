@@ -109,3 +109,7 @@ pub ack_bound : (window limit partial flight acked mtu : ℕ) →
     (growth window limit partial flight acked mtu ≤ mtu) ×
     (window ≤ limit → growth window limit partial flight acked mtu ≤ acked)
 ack_bound window limit partial flight acked mtu = grind
+
+-- RFC 9260 §§6.4.1 and 8.2. One inactive bit per configured path.
+abbrev pub flag : ℕ → ℕ → ℕ
+flag mask i = (mask / 2 ^ i) % 2

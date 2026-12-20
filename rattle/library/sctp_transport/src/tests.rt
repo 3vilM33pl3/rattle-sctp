@@ -83,3 +83,15 @@ fn karn_and_strict_failure_thresholds() {
     assert_eq!(fail_count(5, 5), (6, true));
     assert_eq!(fail_count(0xffffffff, 0xffffffff), (0xffffffff, true));
 }
+
+#[test]
+fn path_failover_skips_inactive_destinations() {
+    assert_eq!(active_path(0, 4, 0b0010), Some(2));
+    assert_eq!(active_path(2, 4, 0b1001), Some(1));
+    assert_eq!(active_path(2, 4, 0b1011), Some(2));
+    assert_eq!(active_path(2, 4, 0b1111), None);
+    assert_eq!(active_path(15, 16, 0x7fff), Some(15));
+    assert_eq!(active_path(3, 3, 0), None);
+    assert_eq!(active_path(0, 0, 0), None);
+    assert_eq!(active_path(0, 17, 0), None);
+}

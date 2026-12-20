@@ -160,3 +160,59 @@ pub fn fail_count(errors: u32, limit: u32) -> (u32, bool)
 {
     (errors.saturating_add(1), errors >= limit)
 }
+
+#[total]
+fn first_active(start: u16, end: u16, inactive: u32) -> Option<u16>
+    requires { (start ≤ end) × (end ≤ 16) }
+    ensures hit {
+        (i : ℕ) → result ≡ Some i →
+            (start ≤ i) × (i < end) × (specs.flag inactive i ≡ 0)
+    }
+    ensures first {
+        (i j : ℕ) → result ≡ Some i → start ≤ j → j < i → specs.flag inactive j ≡ 1
+    }
+    ensures none {
+        result ≡ None → (j : ℕ) → start ≤ j → j < end → specs.flag inactive j ≡ 1
+    }
+{
+    if start == end {
+        return None;
+    }
+    if (inactive >> start) % 2 == 0 {
+        return Some(start);
+    }
+    first_active(start + 1, end, inactive)
+}
+
+/// RFC 9260 §§6.4.1 and 8.2. Find the first active path after the last
+/// transmission, wrapping once. The old path is the final candidate.
+/// Each set bit excludes a path. At most 16 paths can be configured.
+#[total]
+pub fn active_path(previous: u16, count: u16, inactive: u32) -> Option<u16>
+    ensures selected {
+        (i : ℕ) → result ≡ Some i →
+            (previous < count) × (count ≤ 16) × (i < count) × (specs.flag inactive i ≡ 0)
+    }
+    ensures unavailable {
+        previous < count → count ≤ 16 → result ≡ None →
+            (j : ℕ) → j < count → specs.flag inactive j ≡ 1
+    }
+    ensures skip {
+        (i j : ℕ) → result ≡ Some i → previous < j → j < count →
+            (j < i ⊎ i ≤ previous) → specs.flag inactive j ≡ 1
+    }
+    ensures wrapped {
+        (i j : ℕ) → result ≡ Some i → i ≤ previous → j < i → specs.flag inactive j ≡ 1
+    }
+    ensures last_resort {
+        result ≡ Some previous → (j : ℕ) → j < count → j ≢ previous → specs.flag inactive j ≡ 1
+    }
+{
+    if previous >= count || count > 16 {
+        return None;
+    }
+    if let Some(index) = first_active(previous + 1, count, inactive) {
+        return Some(index);
+    }
+    first_active(0, previous + 1, inactive)
+}

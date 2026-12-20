@@ -1,0 +1,4 @@
+from Prim.Native.Nat use ℕ, ◌-◌
+
+abbrev pub first_active-size : ℕ → ℕ → ℕ → ℕ
+first_active-size start end inactive = end - start
