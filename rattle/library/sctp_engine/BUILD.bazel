@@ -11,6 +11,7 @@ rattle_library(
         "//library/sctp_control",
         "//library/sctp_window",
         "//library/sctp_exchange",
+        "//library/sctp_path",
         "//library/std",
     ],
 )

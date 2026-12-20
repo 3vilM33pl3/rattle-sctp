@@ -75,6 +75,7 @@ impl Endpoint {
                     self.control.network(state::COOKIE_ACK, false, tag,
                                                 self.local_tag, self.peer_tag, false, false);
                     self.flight.clear();
+                    self.reachable(path,now);
                 },
                 6 => {
                     self.finish(true);
@@ -86,10 +87,11 @@ impl Endpoint {
                     let end = 16 + 4 * short(c,12) as usize;
                     self.acknowledge(word(c,4), Some(word(c,8)), &c[16..end], now);
                 },
-                4 => if self.state() >= state::ESTABLISHED {
+                4 => if self.state() == state::COOKIE_ECHOED || super::policy::monitoring(self.state()) {
                     self.emit(path, self.peer_tag, &chunk(5, 0, &c[4..]));
                 },
-                5 | 9 => {}
+                5 => self.on_heartbeat_ack(path,&c[4..],now),
+                9 => {}
                 192 => if self.supports_timed() && c.len() == 12 && self.state() >= state::ESTABLISHED {
                     self.rx.forward(word(c,4), short(c,8), short(c,10));
                     self.reply_sack(path, None);

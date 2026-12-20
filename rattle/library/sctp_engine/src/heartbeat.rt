@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: Apache-2.0
+//! RFC 9260 §§5.4, 6.4, 8.1–8.3. Each stable path index identifies
+//! one source/destination pair. No new destination is learned from an echo.
+use super::{cookie, policy, transport, Datagram, Endpoint};
+use super::packet::{chunk, packet, put16, word};
+use sctp_path::Health;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathState {
+    Confirmed,
+    Inactive,
+    Available,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PathEvent {
+    pub path: u16,
+    pub state: PathState,
+}
+
+struct Probe {
+    info: Vec<u8>,
+    sent: u64,
+    deadline: u64,
+}
+
+pub(super) struct Monitor {
+    health: Health,
+    limit: u32,
+    interval: Option<u32>,
+    pending: Option<Probe>,
+    due: u64,
+}
+
+impl Monitor {
+    pub(super) fn new() -> Self {
+        Self {
+            health: Health::new(false), limit: 5, interval: Some(30000),
+            pending: None, due: 0,
+        }
+    }
+}
+
+impl Endpoint {
+    pub fn primary(&self) -> u16 { self.primary }
+
+    pub fn path_active(&self, path: u16) -> bool {
+        self.paths.get(path as usize).map_or(false,|p| p.watch.health.active())
+    }
+
+    pub fn path_confirmed(&self, path: u16) -> bool {
+        self.paths.get(path as usize).map_or(false,|p| p.watch.health.confirmed())
+    }
+
+    pub fn path_errors(&self, path: u16) -> Option<u32> {
+        self.paths.get(path as usize).map(|p| p.watch.health.errors())
+    }
+
+    /// Select a confirmed and reachable primary. Retransmissions can use
+    /// an alternate route without changing this preference.
+    pub fn set_primary(&mut self, path: u16) -> bool {
+        if !self.established() || !self.path_active(path) { return false; }
+        self.primary = path;
+        self.path = path;
+        true
+    }
+
+    /// Zero requests failover on the first missing response.
+    pub fn set_path_limit(&mut self, path: u16, limit: u32) -> bool {
+        let Some(p) = self.paths.get_mut(path as usize) else { return false };
+        p.watch.limit = limit;
+        true
+    }
+
+    /// Disable periodic idle monitoring with None. This never bypasses
+    /// initial path verification, nor revokes an already transmitted probe.
+    pub fn set_heartbeat(&mut self, path: u16, interval: Option<u32>, now: u64) -> bool {
+        if path as usize >= self.paths.len() || self.terminal { return false; }
+        self.paths[path as usize].watch.interval = interval;
+        self.schedule(path,now);
+        true
+    }
+
+    /// The most recent 64 transitions are kept even if the application
+    /// neglects notifications. The path queries always show current state.
+    pub fn take_path_event(&mut self) -> Option<PathEvent> {
+        if self.path_events.is_empty() { None } else { Some(self.path_events.remove(0)) }
+    }
+
+    fn notify(&mut self, path: u16, state: PathState) {
+        if self.path_events.len() == 64 { self.path_events.remove(0); }
+        self.path_events.push(PathEvent { path, state });
+    }
+
+    pub(super) fn initialize_paths(&mut self, opener: bool, origin: u16, now: u64) {
+        self.primary = origin;
+        self.path = origin;
+        for i in 0..self.paths.len() {
+            let confirmed = policy::initial_path(opener,i as u16,origin);
+            self.paths[i].watch.health = Health::new(confirmed);
+            self.schedule(i as u16,now);
+        }
+    }
+
+    pub(super) fn blocked(&self) -> u32 {
+        let mut mask = 0;
+        for i in 0..self.paths.len() {
+            if !self.paths[i].watch.health.active() { mask |= 1 << i; }
+        }
+        mask
+    }
+
+    pub(super) fn select_default(&mut self) {
+        if let Some(chosen) = sctp_path::preferred(self.primary,self.path,self.paths.len() as u16,self.blocked()) {
+            self.path = chosen;
+        }
+    }
+
+    // PRF inputs are domain separated from the fixed-length cookie body
+    // and from each other. Production endpoints use a fresh random key.
+    fn random_word(&self, path: u16, now: u64, domain: u8) -> [u8;32] {
+        let mut seed = vec![b'H',b'B',domain];
+        put16(&mut seed,path);
+        seed.extend_from_slice(&self.probe_serial.to_be_bytes());
+        seed.extend_from_slice(&now.to_be_bytes());
+        cookie::mac(&self.key,&seed)
+    }
+
+    pub(super) fn schedule(&mut self, path: u16, now: u64) {
+        let random = word(&self.random_word(path,now,0),0);
+        let p = &mut self.paths[path as usize];
+        let w = &mut p.watch;
+        w.due = if !w.health.confirmed() && !w.health.inactive() {
+            now
+        } else if let Some(interval) = w.interval {
+            now.saturating_add(sctp_path::delay(interval,p.rto,random))
+        } else { u64::MAX };
+    }
+
+    /// One outstanding nonce per path. On-demand requests do not depend on
+    /// the idle timer, and cannot replace an unanswered challenge.
+    pub fn heartbeat(&mut self, path: u16, now: u64) -> bool {
+        if !policy::monitoring(self.state()) || self.outbox.len() >= 64
+            || path as usize >= self.paths.len() || self.probe_serial == u64::MAX { return false; }
+        let p = &self.paths[path as usize];
+        if p.watch.pending.is_some() { return false; }
+        let deadline = now.saturating_add(p.rto as u64);
+        if deadline <= now { return false; }
+        self.probe_serial += 1;
+        let nonce = self.random_word(path,now,1);
+        // Heartbeat Info TLV: type, length, stable path ID, reserved,
+        // monotonic timestamp and a fresh 128-bit nonce (§3.3.5).
+        let mut info = vec![0,1,0,32];
+        put16(&mut info,path);
+        put16(&mut info,0);
+        info.extend_from_slice(&now.to_be_bytes());
+        info.extend_from_slice(&nonce[..16]);
+        let bytes = packet(self.local,self.peer,self.peer_tag,&chunk(4,0,&info));
+        self.outbox.push(Datagram {path,bytes});
+        self.paths[path as usize].watch.pending = Some(Probe {info,sent:now,deadline});
+        true
+    }
+
+    pub(super) fn on_heartbeat_ack(&mut self, path: u16, echo: &[u8], now: u64) {
+        if !policy::monitoring(self.state()) { return; }
+        let p = &mut self.paths[path as usize];
+        let w = &mut p.watch;
+        let Some(probe) = &w.pending else { return };
+        let down = w.health.inactive();
+        let fresh = !w.health.confirmed();
+        if !w.health.confirm(&probe.info,echo,probe.sent,now,probe.deadline) { return; }
+        let sample = (now-probe.sent).min(u32::MAX as u64) as u32;
+        w.pending = None;
+        p.sample(sample);
+        if self.slots.is_empty() { self.association_errors = 0; }
+        if fresh { self.notify(path,PathState::Confirmed); }
+        if down { self.notify(path,PathState::Available); }
+        if path == self.primary || !self.path_active(self.path) { self.select_default(); }
+        self.schedule(path,now);
+    }
+
+    /// Credit the address the acknowledged transmission went to, even
+    /// when the peer returns its SACK through another address (§8.2).
+    pub(super) fn reachable(&mut self, path: u16, now: u64) {
+        let w = &mut self.paths[path as usize].watch;
+        let down = w.health.inactive();
+        w.health.ack();
+        w.pending = None;
+        self.association_errors = 0;
+        if down {
+            self.notify(path,PathState::Available);
+            self.select_default();
+        }
+        self.schedule(path,now);
+    }
+
+    pub(super) fn miss(&mut self, path: u16, charge: bool, now: u64) {
+        let p = &mut self.paths[path as usize];
+        let was_down = p.watch.health.inactive();
+        p.watch.health.miss(p.watch.limit);
+        p.rto = transport::backoff(p.rto);
+        if !was_down && p.watch.health.inactive() {
+            self.notify(path,PathState::Inactive);
+        }
+        if charge {
+            let (count,exceeded) = transport::fail_count(self.association_errors,10);
+            self.association_errors = count;
+            if exceeded {
+                self.finish(true);
+                return;
+            }
+        }
+        if !self.path_active(self.path) { self.select_default(); }
+        self.schedule(path,now);
+    }
+
+    pub(super) fn monitor_paths(&mut self, now: u64) {
+        if !policy::monitoring(self.state()) { return; }
+        // Charge only the destination in use when this batch of deadlines
+        // elapsed, even if the first expiration forces an immediate failover.
+        let current = self.path;
+        for i in 0..self.paths.len() {
+            let w = &self.paths[i].watch;
+            if w.pending.as_ref().map_or(false,|probe| now >= probe.deadline) {
+                let charge = sctp_path::counts_against_association(w.health.confirmed(),current as usize == i);
+                self.paths[i].watch.pending = None;
+                self.miss(i as u16,charge,now);
+                if self.terminal { return; }
+            }
+        }
+        if now < self.next_burst { return; }
+        let count = self.paths.len();
+        for offset in 0..count {
+            let i = (self.probe_cursor as usize + offset) % count;
+            let p = &self.paths[i];
+            if p.watch.pending.is_some() || p.t3.is_some() || now < p.watch.due { continue; }
+            let rto = p.rto;
+            if self.heartbeat(i as u16,now) {
+                self.probe_cursor = ((i+1)%count) as u16;
+                self.next_burst = now.saturating_add(rto as u64);
+            }
+            break;
+        }
+    }
+}

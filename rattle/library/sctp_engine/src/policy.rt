@@ -9,3 +9,31 @@ pub(super) fn admissible(phase: u8, busy: bool, stream: u16, count: u16, size: u
 {
     phase == 3 && !busy && stream < count && size > 0 && size <= 16384
 }
+
+/// RFC 9260 §5.4. The responder confirms only the INIT ACK destination.
+/// The opener's configured addresses came from its upper layer.
+#[total]
+pub(super) fn initial_path(opener: bool, path: u16, init_ack: u16) -> bool
+    ensures { result ≡ (opener || eqb path init_ack) }
+    ensures passive { opener ≡ false → result ≡ true → path ≡ init_ack }
+{
+    opener || path == init_ack
+}
+
+/// RFC 9260 §§5.4, 8.3. Probes have their own nonce-bearing builder.
+/// No unconfirmed destination may be used for ordinary SCTP traffic.
+#[total]
+pub(super) fn can_reply(confirmed: bool, kind: u8, phase: u8) -> bool
+    ensures { result ≡ (confirmed || eqb kind 5 || (eqb phase 0 && eqb kind 2)) }
+    ensures guarded { result ≡ true → 0 < phase → confirmed ≡ false → kind ≡ 5 }
+{
+    confirmed || kind == 5 || (phase == 0 && kind == 2)
+}
+
+/// RFC 9260 §§8.3, 9.2. SHUTDOWN-RECEIVED still permits heartbeats while draining.
+#[total]
+pub(super) fn monitoring(phase: u8) -> bool
+    ensures { result ≡ (eqb phase 3 || eqb phase 4 || eqb phase 6) }
+{
+    phase == 3 || phase == 4 || phase == 6
+}

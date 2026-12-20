@@ -5,6 +5,8 @@
 mod cookie;
 mod packet;
 mod handshake;
+mod heartbeat;
+pub use heartbeat::{PathEvent, PathState};
 mod sender;
 mod input;
 mod reconfig;
@@ -50,7 +52,13 @@ pub struct Endpoint {
     outbox: Vec<Datagram>,
     paths: Vec<Path>,
     path: u16,
-    inactive: u32,
+    primary: u16,
+    local_addresses: Vec<std::net::IpAddr>,
+    path_events: Vec<PathEvent>,
+    probe_serial: u64,
+    probe_cursor: u16,
+    next_burst: u64,
+    association_errors: u32,
     rwnd: u32,
     // The retention queue owns immutable wire DATA. Slots carry mutable
     // loss and path information at the corresponding relative indexes.
@@ -93,7 +101,9 @@ impl Endpoint {
             local, peer, streams, local_tag: tag, peer_tag: 0, initial, key, paths,
             control: state::Machine::new(), terminal: false, failed: false, extensions: 0,
             rx: Receiver::new(0, 0), outbound: Vec::new(), outbox: Vec::new(),
-            path: 0, inactive: 0, rwnd: 0, retained: Retained::new(initial.wrapping_sub(1)),
+            path: 0, primary: 0, local_addresses: Vec::new(), path_events: Vec::new(),
+            probe_serial: 0, probe_cursor: 0, next_burst: 0, association_errors: 0,
+            rwnd: 0, retained: Retained::new(initial.wrapping_sub(1)),
             slots: Vec::new(), recovery: None,
             record: None, flight: Vec::new(), sent_at: 0, due: 0, retries: 0,
             next_request: initial, expected_request: 0, resetting: None,
@@ -132,6 +142,14 @@ impl Endpoint {
     }
 
     fn emit(&mut self, path: u16, tag: u32, chunks: &[u8]) {
+        if chunks.is_empty() { return; }
+        let path = if policy::can_reply(self.path_confirmed(path),chunks[0],self.state()) {
+            path
+        } else if self.path_active(self.path) {
+            self.path
+        } else {
+            return;
+        };
         if self.outbox.len() < 64 {
             self.outbox.push(Datagram { path, bytes: packet(self.local, self.peer, tag, chunks) });
         }

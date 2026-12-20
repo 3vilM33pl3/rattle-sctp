@@ -7,14 +7,30 @@ use super::packet::{Offer, offer, init, chunk, put16, put32, short, word};
 use sctp_control::{valid_offer, negotiate, accept_cookie};
 
 impl Endpoint {
+    /// Register a bound address before association setup. Incoming address
+    /// parameters never grant permission to dial outside the configured set.
+    pub fn add_local_address(&mut self, ip: std::net::IpAddr) -> bool {
+        if self.state() != state::CLOSED || self.terminal || ip.is_unspecified() || ip.is_multicast() {
+            return false;
+        }
+        if let std::net::IpAddr::V6(v6) = ip {
+            if v6.to_ipv4_mapped().is_some() { return false; }
+        }
+        if self.local_addresses.contains(&ip) { return true; }
+        if self.local_addresses.len() == 16 { return false; }
+        self.local_addresses.push(ip);
+        true
+    }
+
     pub fn open(&mut self, now: u64) -> bool {
         if self.terminal || self.state() != state::CLOSED { return false; }
+        self.initialize_paths(true,0,now);
         self.control.local(state::OPEN, false);
         let request = Offer {
             tag: self.local_tag, initial: self.initial, window: self.rx.window(),
             outgoing: self.streams, incoming: self.streams, cookie: Vec::new(), extensions: PR | RESET,
         };
-        self.track(init(&request, false), now);
+        self.track(init(&request, false, &self.local_addresses), now);
         true
     }
 
@@ -44,6 +60,9 @@ impl Endpoint {
         put16(&mut cookie, peer.outgoing);
         put16(&mut cookie, peer.incoming);
         put32(&mut cookie, peer.extensions as u32);
+        // The path used for INIT ACK is authenticated, independent of the
+        // arrival path of COOKIE ECHO (§5.4, rule 2).
+        put32(&mut cookie, path as u32);
         let tag = cookie::mac(&self.key, &cookie);
         cookie.extend_from_slice(&tag);
         let response = Offer {
@@ -51,7 +70,7 @@ impl Endpoint {
             incoming: negotiate(self.streams, peer.outgoing), outgoing: negotiate(self.streams, peer.incoming),
             cookie, extensions: peer.extensions,
         };
-        self.emit(path, peer.tag, &init(&response, true));
+        self.emit(path, peer.tag, &init(&response, true, &self.local_addresses));
     }
 
     pub(super) fn on_init_ack(&mut self, c: &[u8], tag: u32, path: u16, now: u64) {
@@ -61,15 +80,19 @@ impl Endpoint {
         self.control.network(state::INIT_ACK, false, tag, self.local_tag, o.tag, false, false);
         if self.state() != state::COOKIE_ECHOED { return; }
         self.configure(&o, path);
+        self.primary = path;
+        self.reachable(path,now);
         self.track(chunk(10, 0, &o.cookie), now);
     }
 
     pub(super) fn on_cookie(&mut self, b: &[u8], tag: u32, path: u16, now: u64) -> bool {
-        if b.len() != 72 || !(self.state() == state::CLOSED || self.established()) { return false; }
+        if b.len() != 76 || !(self.state() == state::CLOSED || self.established()) { return false; }
         let issued = ((word(b, 0) as u64) << 32) | word(b, 4) as u64;
-        let valid = cookie::authentic(&self.key, &b[..40], &b[40..]);
+        let valid = cookie::authentic(&self.key, &b[..44], &b[44..]);
         if !accept_cookie(valid, issued, now, 60000) || short(b,8) != self.local || short(b,10) != self.peer
             || word(b,12) != self.local_tag || word(b,16) != self.initial { return false; }
+        let origin = word(b,40);
+        if origin as usize >= self.paths.len() { return false; }
         let o = Offer {
             tag: word(b,20), initial: word(b,24), window: word(b,28), outgoing: short(b,32),
             incoming: short(b,34), extensions: word(b,36) as u8, cookie: Vec::new(),
@@ -84,9 +107,11 @@ impl Endpoint {
             // A repeated COOKIE ECHO must not rewind either sequence space.
             if o.tag != self.peer_tag { return false; }
         } else {
-            self.configure(&o, path);
+            self.initialize_paths(false,origin as u16,now);
+            self.configure(&o, origin as u16);
         }
-        self.emit(path, self.peer_tag, &chunk(11, 0, &[]));
+        let reply = if self.path_confirmed(path) { path } else { origin as u16 };
+        self.emit(reply, self.peer_tag, &chunk(11, 0, &[]));
         true
     }
 }

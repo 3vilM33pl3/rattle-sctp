@@ -11,8 +11,8 @@ pub(super) struct Path {
     pub(super) cwnd: u32,
     threshold: u32,
     partial: u32,
-    errors: u32,
-    t3: Option<u64>,
+    pub(super) watch: super::heartbeat::Monitor,
+    pub(super) t3: Option<u64>,
     // After a timeout, permit one in-flight packet until progress (§7.2.3).
     limited: bool,
 }
@@ -21,8 +21,16 @@ impl Path {
     pub fn new() -> Self {
         Self {
             rto: 1000, srtt: 0, variance: 0, cwnd: transport::initial_cwnd(PMDCS),
-            threshold: 65536, partial: 0, errors: 0, t3: None, limited: false,
+            threshold: 65536, partial: 0, watch: super::heartbeat::Monitor::new(), t3: None, limited: false,
         }
+    }
+
+    pub(super) fn sample(&mut self, rtt: u32) {
+        let (srtt,variance,rto) = transport::ack_timing(self.srtt,self.variance,self.rto,rtt,false);
+        self.srtt = srtt;
+        self.variance = variance;
+        self.rto = rto;
+        self.limited = false;
     }
 
     fn restart(&mut self, now: u64) {
@@ -90,6 +98,7 @@ impl Endpoint {
         if let Some(r) = self.record.take() {
             if !r.unordered { self.outbound[r.stream as usize] = r.ssn.wrapping_add(1); }
         }
+        self.select_default();
         self.drive_close(now);
     }
 
@@ -132,6 +141,7 @@ impl Endpoint {
     // Both transmissions read the same retained DATA, including flags and
     // alignment. Only the selected address and local time are mutable.
     fn dispatch(&mut self, i: usize, path: u16, now: u64, retry: bool) {
+        assert!(self.path_active(path));
         let bytes = self.retained.datagram(i,self.local,self.peer,self.peer_tag).unwrap();
         self.outbox.push(super::Datagram { path, bytes });
         let s = &mut self.slots[i];
@@ -146,10 +156,11 @@ impl Endpoint {
         let p = &mut self.paths[path as usize];
         if p.t3.is_none() || (retry && earliest) { p.restart(now); }
         self.sent_at = now;
+        if !retry { self.schedule(path,now); }
     }
 
     pub(super) fn pump(&mut self, now: u64) {
-        if !self.flight.is_empty() || self.record.is_none() { return; }
+        if !self.flight.is_empty() || self.record.is_none() || !self.path_active(self.path) { return; }
         while self.outbox.len() < 64 {
             let flight = self.flight_size(self.path);
             let p = &self.paths[self.path as usize];
@@ -242,15 +253,12 @@ impl Endpoint {
                     if sample.is_none() && !s.ambiguous { sample = Some(elapsed(now,s.sent)); }
                 }
             }
+            if bytes != 0 { self.reachable(k as u16,now); }
             let p = &mut self.paths[k];
             if bytes != 0 {
-                p.errors = 0;
                 p.limited = false;
                 if let Some(rtt) = sample {
-                    let (srtt,variance,rto) = transport::ack_timing(p.srtt,p.variance,p.rto,rtt,false);
-                    p.srtt = srtt;
-                    p.variance = variance;
-                    p.rto = rto;
+                    p.sample(rtt);
                 }
                 if !recovering {
                     let (cwnd,partial) = transport::increase(p.cwnd,p.threshold,p.partial,before,bytes,PMDCS);
@@ -302,7 +310,11 @@ impl Endpoint {
                 self.recovery = Some(self.retained.next().wrapping_sub(1));
                 // Only this first packet may bypass cwnd (§7.2.4 step 3).
                 let path = self.slots[i].path;
-                self.dispatch(i,path,now,true);
+                if self.path_active(path) {
+                    self.dispatch(i,path,now,true);
+                } else if self.path_active(self.path) {
+                    self.dispatch(i,self.path,now,true);
+                }
             }
         }
         for k in 0..self.paths.len() {
@@ -317,24 +329,26 @@ impl Endpoint {
         true
     }
 
-    fn failed_attempt(&mut self, path: u16, limit: u32, probe: bool) -> bool {
+    fn failed_attempt(&mut self, path: u16, limit: u32, probe: bool, now: u64) -> bool {
         let (count, exceeded) = transport::fail_count(self.retries,limit);
         self.retries = count;
         if exceeded {
             self.finish(true);
             return false;
         }
-        let p = &mut self.paths[path as usize];
-        p.rto = transport::backoff(p.rto);
-        if probe { return true; }
-        let (errors, inactive) = transport::fail_count(p.errors,5);
-        p.errors = errors;
-        if inactive && self.paths.len() > 1 { self.inactive |= 1 << path; }
-        let Some(next) = transport::active_path(path,self.paths.len() as u16,self.inactive) else {
+        if probe {
+            let p = &mut self.paths[path as usize];
+            p.rto = transport::backoff(p.rto);
+            return true;
+        }
+        self.miss(path,true,now);
+        if self.terminal { return false; }
+        if let Some(next) = transport::active_path(path,self.paths.len() as u16,self.blocked()) {
+            self.path = next;
+        } else if !policy::monitoring(self.state()) {
             self.finish(true);
             return false;
-        };
-        self.path = next;
+        }
         true
     }
 
@@ -343,11 +357,13 @@ impl Endpoint {
     /// stays in retention but is not retransmitted until withdrawn.
     pub fn tick(&mut self, now: u64) {
         if self.terminal { return; }
+        self.monitor_paths(now);
+        if self.terminal { return; }
         if !self.flight.is_empty() {
             if now < self.due { return; }
             let kind = self.flight[0];
             let limit = if kind == 1 || kind == 10 { 8 } else { 10 };
-            if !self.failed_attempt(self.path,limit,false) { return; }
+            if !self.failed_attempt(self.path,limit,false,now) { return; }
             if kind == 7 { self.flight = chunk(7,0,&self.rx.cumulative().to_be_bytes()); }
             self.transmit(now);
             return;
@@ -362,7 +378,7 @@ impl Endpoint {
             self.paths[k].t3 = None;
             let Some(i) = self.slots.iter().position(|s| s.path as usize == k && s.outstanding()) else { continue };
             let probe = self.slots[i].probe;
-            if !self.failed_attempt(k as u16,10,probe) { return; }
+            if !self.failed_attempt(k as u16,10,probe,now) { return; }
             if !probe {
                 let p = &mut self.paths[k];
                 let (cwnd,threshold) = transport::timeout_window(p.cwnd,PMDCS);

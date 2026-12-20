@@ -17,6 +17,9 @@ fn deliver(from: &mut Endpoint, to: &mut Endpoint, now: u64) {
 
 fn connected() -> (Endpoint, Endpoint) {
     let (mut a, mut b) = pair();
+    // These DATA-only traces advance time by minutes in a single step.
+    // Dedicated path tests exercise the default idle monitoring policy.
+    assert!(a.set_heartbeat(0,None,0) && a.set_heartbeat(1,None,0));
     assert!(a.open(0));
     deliver(&mut a, &mut b, 1);
     assert!(b.state() == state::CLOSED && b.outbound_streams() == 0);

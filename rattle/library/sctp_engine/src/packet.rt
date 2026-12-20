@@ -123,7 +123,9 @@ pub(super) fn offer(c: &[u8]) -> Option<Offer> {
             }
             0xc000 => if size == 4 { o.extensions |= PR; },
             0x8008 => if v.contains(&130) { o.extensions |= RESET; },
-            5 | 6 | 8 | 9 | 11 | 12 => {}
+            5 => if size != 8 { return None; },
+            6 => if size != 20 { return None; },
+            8 | 9 | 11 | 12 => {}
             _ => if kind < 0x8000 { break; },
         }
         // Accept the last parameter with its padding inside or outside the chunk.
@@ -135,7 +137,7 @@ pub(super) fn offer(c: &[u8]) -> Option<Offer> {
     Some(o)
 }
 
-pub(super) fn init(o: &Offer, ack: bool) -> Vec<u8> {
+pub(super) fn init(o: &Offer, ack: bool, addresses: &[std::net::IpAddr]) -> Vec<u8> {
     let mut b = Vec::new();
     put32(&mut b, o.tag);
     put32(&mut b, o.window);
@@ -146,6 +148,21 @@ pub(super) fn init(o: &Offer, ack: bool) -> Vec<u8> {
         put16(&mut b, 7);
         put16(&mut b, 4 + o.cookie.len() as u16);
         b.extend_from_slice(&o.cookie);
+    }
+    // RFC 9260 §§3.3.2.1.1–2 and 5.1.2. Only advertise locally bound addresses.
+    for address in addresses {
+        match address {
+            std::net::IpAddr::V4(ip) => {
+                put16(&mut b,5);
+                put16(&mut b,8);
+                b.extend_from_slice(&ip.octets());
+            }
+            std::net::IpAddr::V6(ip) => {
+                put16(&mut b,6);
+                put16(&mut b,20);
+                b.extend_from_slice(&ip.octets());
+            }
+        }
     }
     if o.extensions & PR != 0 { b.extend_from_slice(&[0xc0,0,0,4]); }
     if o.extensions & RESET != 0 { b.extend_from_slice(&[0x80,8,0,5,130]); }
