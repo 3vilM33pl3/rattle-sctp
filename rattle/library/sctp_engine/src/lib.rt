@@ -3,6 +3,7 @@
 #![dialect(Rust)]
 
 mod cookie;
+mod auth;
 mod packet;
 mod handshake;
 mod heartbeat;
