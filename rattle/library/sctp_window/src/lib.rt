@@ -11,6 +11,9 @@ pub fn ack_count(base: u32, count: usize, cum: u32) -> Option<usize>
         (n ≡ specs.distance base cum) × (n ≤ count) × (count ≤ 64)
     }
     ensures reject { result ≡ None → specs.within base count cum ≡ false }
+    ensures exact {
+        specs.within base count cum ≡ true → result ≡ Some (specs.distance base cum)
+    }
 {
     let n = cum.wrapping_sub(base) as usize;
     if count > 64 || n > count { None } else { Some(n) }
@@ -88,3 +91,6 @@ pub fn gap_contains(blocks: &[u8], offset: usize) -> bool
 {
     scan(64, blocks, 0, 0, 64, offset, false)
 }
+
+#[cfg(test)]
+mod tests;

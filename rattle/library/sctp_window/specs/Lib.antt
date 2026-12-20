@@ -5,7 +5,7 @@ from native.Bool use eqb, leb, ltb
 from native.List use get_or, length
 from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
 from std.List use List
-from std.Path use refl, ◌≡◌
+from std.Path use ◌≡◌
 
 -- The outstanding interval is (base, base + count]. The base itself
 -- is admissible for a duplicate ACK or a pure window update.
@@ -46,3 +46,55 @@ scan (suc fuel) bytes at previous remaining offset found =
     cond (eqb at (length bytes)) found
         (leb (at + 4) (length bytes) && ltb previous start && leb start end && leb end remaining
             && scan fuel bytes (at + 4) end remaining offset (found || (leb start offset && leb offset end)))
+
+-- RFC 9260 §§1.6 and 6.2.1. Any cumulative ACK within the send
+-- interval names exactly one prefix, including when that prefix wraps.
+pub prefix_unique : (base count cum n : ℕ) →
+    base < 2 ^ 32 → cum < 2 ^ 32 → n ≤ count → count ≤ 64 →
+    ((base + n) % 2 ^ 32 ≡ cum) → (distance base cum ≡ n) × (within base count cum ≡ true)
+prefix_unique base count cum n base_ok cum_ok sent small wire = grind
+
+pub prefix_sound : (base count cum : ℕ) →
+    base < 2 ^ 32 → cum < 2 ^ 32 → within base count cum ≡ true →
+    ((base + distance base cum) % 2 ^ 32 ≡ cum) × (distance base cum ≤ count)
+prefix_sound base count cum base_ok cum_ok accepted = grind
+
+-- A larger payload could not fit with the same PMDCS, congestion and
+-- receiver windows, even allowing for a partial final word.
+pub maximal : (cwnd rwnd flight n : ℕ) →
+    n ≤ 1136 → n ≤ rwnd → flight + (n + 19) / 4 * 4 ≤ cwnd →
+    n ≤ capacity cwnd rwnd flight
+maximal cwnd rwnd flight n mtu recv path = grind
+
+pub single_trigger : (old : ℕ) (evidence fast : Bool) →
+    trigger old evidence fast ≡ true →
+    (reports old evidence ≡ 3) × (fast ≡ false) ×
+    ((next : Bool) → trigger (reports old evidence) next false ≡ false)
+single_trigger old evidence fast fire = (grind, grind, λ next. grind)
+
+-- Union of inclusive ranges, independent of validation or query state.
+abbrev pub member : ℕ → List ℕ → ℕ → ℕ → Bool
+member zero bytes at offset = false
+member (suc fuel) bytes at offset =
+    leb (at + 4) (length bytes) &&
+        ((leb (be16 bytes at) offset && leb offset (be16 bytes (at + 2)))
+            || member fuel bytes (at + 4) offset)
+
+-- RFC 9260 §3.3.4. After validating against the remaining queue,
+-- querying with the fixed 64-slot bound is exactly set membership.
+pub membership : (fuel : ℕ) (bytes : List ℕ) (at prev bound offset : ℕ) (found : Bool) →
+    bound ≤ 64 → scan fuel bytes at prev bound 0 true ≡ true →
+    scan fuel bytes at prev 64 offset found ≡ (found || member fuel bytes at offset)
+membership zero bytes at prev bound offset found small valid = grind
+membership (suc fuel) bytes at prev bound offset found small valid =
+    let start = be16 bytes at in
+    let end = be16 bytes (at + 2) in
+    let seen = found || (leb start offset && leb offset end) in
+    grind (membership fuel bytes (at + 4) end bound offset seen small)
+
+pub contained : (fuel : ℕ) (bytes : List ℕ) (at prev bound offset : ℕ) →
+    scan fuel bytes at prev bound 0 true ≡ true →
+    member fuel bytes at offset ≡ true → (prev < offset) × (offset ≤ bound)
+contained zero bytes at prev bound offset valid hit = grind
+contained (suc fuel) bytes at prev bound offset valid hit =
+    grind (contained fuel bytes (at + 4) (be16 bytes (at + 2)) bound offset)
