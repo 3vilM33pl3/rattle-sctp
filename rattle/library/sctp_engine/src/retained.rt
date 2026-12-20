@@ -112,3 +112,31 @@ impl Retained {
         machine.local(sctp_association::CLOSE, self.busy(queued, reset));
     }
 }
+
+ghost { from Rattle.sctp_window.specs use scan };
+
+impl Retained {
+    /// Validate the entire SACK before changing the send queue. The TSN
+    /// just past the cumulative point is necessarily a hole (§3.3.4).
+    #[total]
+    pub(super) fn apply(&mut self, ack: u32, gaps: &[u8]) -> Option<usize>
+        ensures unchanged { result ≡ None → self.new ≡ self.old }
+        ensures committed {
+            (n : ℕ) → result ≡ Some n →
+                (n ≡ distance self.old.through ack)
+                × (n ≤ length self.old.frames)
+                × (self.new.through ≡ ack)
+                × (self.new.frames ≡ drop n self.old.frames)
+                × (length self.old.frames ≡ n + length self.new.frames)
+                × (scan 64 gaps.now 0 0 (length self.new.frames) 0 true ≡ true)
+                × (scan 64 gaps.now 0 0 64 1 false ≡ false)
+        }
+    {
+        let n = sctp_window::ack_count(self.through, self.frames.len(), ack)?;
+        if !sctp_window::gap_valid(gaps, self.frames.len() - n) || sctp_window::gap_contains(gaps, 1) {
+            return None;
+        }
+        if n > 0 && !self.retire(ack) { return None; }
+        Some(n)
+    }
+}
