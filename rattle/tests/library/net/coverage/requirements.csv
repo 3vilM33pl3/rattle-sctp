@@ -198,7 +198,7 @@ id,line,keyword,status,scope,implementation,proof,test
 5061/5.1/05,984,MUST,partial,Use the initial TSN for the first request,library/sctp_engine/src/asconf.rt#start_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.1/06,987,MUST,partial,Increment the next serial exactly once per newly queued change,library/sctp_engine/src/asconf.rt#start_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.1/07,997,MUST,partial,Start the T4 deadline from the selected path RTO,library/sctp_engine/src/asconf.rt#start_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
-5061/5.1/08,1016,MUST,partial,Clear the pending change on a matching successful acknowledgement,library/sctp_engine/src/asconf.rt#accept_result,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.1/08,1016,MUST,partial,Clear the pending change on a matching successful acknowledgement,library/sctp_engine/src/asconf.rt#accept_result,library/sctp_engine/src/mobility.rt#ack_action:complete,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.1/09,1020,MUST,partial,Parse one correlated error and reject truncated replies,library/sctp_engine/src/asconf.rt#ack_cause,,library/sctp_engine/src/asconf.rt#asconf_sequence_and_correlation
 5061/5.1/10,1037,MUST NOT,unmapped,,,,
 5061/5.1/11,1037,MUST,unmapped,,,,
@@ -229,7 +229,7 @@ id,line,keyword,status,scope,implementation,proof,test
 5061/5.2/13,1307,MUST,unmapped,,,,
 5061/5.2/14,1308,MUST,unmapped,,,,
 5061/5.3/01,1325,MUST,unmapped,,,,
-5061/5.3/02,1329,MUST,unmapped,,,,
+5061/5.3/02,1329,MUST,partial,Select abort for a verified unsolicited ASCONF-ACK at or after the next serial within the forward half range,library/sctp_engine/src/asconf.rt#accept_result,library/sctp_engine/src/mobility.rt#ack_action:required_abort,library/sctp_engine/src/asconf.rt#asconf_sequence_and_correlation
 5061/5.3/03,1337,MUST NOT,partial,Keep a new local socket outside the usable route set until ADD succeeds,library/sctp_engine/src/asconf.rt#accept_result,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.3/04,1352,MUST,partial,Verify a newly learned IPv4 destination before allowing primary selection,library/sctp_engine/src/asconf.rt#install,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.3/05,1353,MUST NOT,partial,Block immediate primary selection of an unconfirmed peer address,library/sctp_engine/src/asconf.rt#install,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
@@ -563,7 +563,7 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/3.3.9/01,2137,MUST,unmapped,,,,
 9260/3.3.10/01,2157,MAY,unmapped,,,,
 9260/3.3.10.3/01,2296,MAY,unmapped,,,,
-9260/3.3.10.3/02,2299,SHOULD,unmapped,,,,
+9260/3.3.10.3/02,2299,SHOULD,partial,Send a zero staleness estimate in the Stale Cookie cause,library/sctp_engine/src/handshake.rt#on_cookie,,library/sctp_engine/src/tests.rt#expired_cookie_reports_only_after_binding
 9260/3.3.10.12/01,2444,MAY,unmapped,,,,
 9260/3.3.10.12/02,2447,MAY,unmapped,,,,
 9260/3.3.10.13/01,2460,MAY,unmapped,,,,
@@ -646,9 +646,9 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/5.1.5/01,2975,MAY,unmapped,,,,
 9260/5.1.5/02,2979,MUST,unmapped,,,,
 9260/5.1.5/03,2985,MUST,partial,"Reject a negative MAC verdict, assuming correct authentication",library/sctp_engine/src/handshake.rt#on_cookie,library/sctp_control/specs/Lib.antt#no_forged_cookie,library/sctp_engine/src/tests.rt#cookie_is_bound_and_fresh
-9260/5.1.5/04,2991,MUST,unmapped,,,,
+9260/5.1.5/04,2991,MUST,partial,Silently reject cookies with mismatched ports or verification tag,library/sctp_engine/src/handshake.rt#on_cookie,library/sctp_engine/src/mobility.rt#cookie_binding:bound,library/sctp_engine/src/tests.rt#expired_cookie_reports_only_after_binding
 9260/5.1.5/05,2997,SHOULD,partial,Reject expired cookies under a monotonic clock,library/sctp_control/src/lib.rt#accept_cookie,library/sctp_control/specs/Lib.antt#fresh_cookie,library/sctp_engine/src/tests.rt#cookie_is_bound_and_fresh
-9260/5.1.5/06,2998,MUST,unmapped,,,,
+9260/5.1.5/06,2998,MUST,partial,Report expired signed cookies on the authenticated setup path when output capacity permits,library/sctp_engine/src/handshake.rt#on_cookie,library/sctp_engine/src/mobility.rt#cookie_binding:report,library/sctp_engine/src/tests.rt#expired_cookie_reports_only_after_binding
 9260/5.1.5/07,3006,MAY,unmapped,,,,
 9260/5.1.5/08,3008,MUST,unmapped,,,,
 9260/5.1.5/09,3012,SHOULD,unmapped,,,,
@@ -699,9 +699,9 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/5.2.4/13,3304,SHOULD,unmapped,,,,
 9260/5.2.4/14,3306,SHOULD,unmapped,,,,
 9260/5.2.5/01,3362,SHOULD,unmapped,,,,
-9260/5.2.6/01,3380,SHOULD,unmapped,,,,
-9260/5.2.6/02,3383,SHOULD,unmapped,,,,
-9260/5.2.6/03,3385,MAY,unmapped,,,,
+9260/5.2.6/01,3380,SHOULD,partial,"Fail setup on one well-formed Stale Cookie cause only in COOKIE-ECHOED, ignore after establishment",library/sctp_engine/src/input.rt#input,,library/sctp_engine/src/tests.rt#expired_cookie_reports_only_after_binding
+9260/5.2.6/02,3383,SHOULD,partial,"Fail setup on one well-formed Stale Cookie cause only in COOKIE-ECHOED, ignore after establishment",library/sctp_engine/src/input.rt#input,,library/sctp_engine/src/tests.rt#expired_cookie_reports_only_after_binding
+9260/5.2.6/03,3385,MAY,partial,"Fail setup on one well-formed Stale Cookie cause only in COOKIE-ECHOED, ignore after establishment",library/sctp_engine/src/input.rt#input,,library/sctp_engine/src/tests.rt#expired_cookie_reports_only_after_binding
 9260/5.2.6/04,3397,SHOULD,unmapped,,,,
 9260/5.2.6/05,3398,SHOULD,unmapped,,,,
 9260/5.3.1/01,3407,SHOULD,unmapped,,,,
