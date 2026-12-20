@@ -21,6 +21,8 @@ This repository contains several major artifacts:
 | [`antt/`](antt/README.md) | AnTT, the dependent type theory and proof assistant in which contracts and proofs are written |
 | [`x86-model/`](x86-model/README.md) | A formal model of x86 processors and Linux processes, in both Lean and AnTT |
 
+This fork also contains an experimental, Linux-kernel-backed SCTP slice; see the [SCTP notes](rattle/docs/SCTP.md) for its scope, assumptions, bootstrap, and tests.
+
 ## Overview
 
 Rattle functions are annotated with `requires` and `ensures` contracts, which are expressed in AnTT. For example, this accessor of [a `Vec`](rattle/tests/programs/vec/vec/src/lib.rt) has no bounds check, since each caller proves that the index is in bounds.
