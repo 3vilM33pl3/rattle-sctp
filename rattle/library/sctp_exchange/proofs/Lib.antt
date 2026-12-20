@@ -1,13 +1,14 @@
+-- SPDX-License-Identifier: Apache-2.0
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.sctp_exchange.crate.needs use replay-loop-event-init-goal, replay-advance-state-requires-goal
-from Rattle.sctp_exchange.specs use empty, limits, bounded_step, acknowledged_once
+from Rattle.sctp_exchange.specs use empty, limits, bounded_step, acknowledged_once, once
 from Rattle.core.specs.Lemmas.Auto use with_powers
 from Rattle.sctp_delivery.specs use drain_bound
 
 pub from Rattle.core.specs.Lemmas.Auto use with_powers as default_tactic
 pub ruleset advance-default_tactic = (with_powers, drain_bound)
-pub ruleset replay-default_tactic = (with_powers, empty, limits, bounded_step, acknowledged_once)
+pub ruleset replay-default_tactic = (with_powers, empty, limits, bounded_step, acknowledged_once, once)
 
 pub replay-loop-event-init {𝓁} : replay-loop-event-init-goal {𝓁}
 replay-loop-event-init known = (empty known.args.n, grind_qf)

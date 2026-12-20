@@ -50,6 +50,9 @@ fn advance(n: u16, s: (u32, u32, u64), event: (u32, bool, u32)) -> (u32, u32, u6
 pub fn replay(n: u16, events: &[(u32, bool, u32)]) -> (u32, u32, u64)
     ensures model { result ≡ specs.run n specs.initial events.now }
     ensures bounds { (result.0 ≤ result.1) × (result.1 ≤ n) }
+    ensures conservation {
+        (i : ℕ) → specs.admissions n specs.initial events.now i ≡ cond (specs.has result i) 1 0
+    }
     ensures acknowledged {
         (i : ℕ) → i < result.0 → specs.admissions n specs.initial events.now i ≡ 1
     }

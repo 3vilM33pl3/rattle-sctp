@@ -2,7 +2,9 @@
 -- RFC 9260 §§1.6, 6.1, 6.2 and 6.7. The lifted counters count chunks
 -- from the initial TSN. Wire values wrap independently of these counters.
 from Prim.Native.Nat use ℕ, min, max, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
-from Rattle.sctp_delivery.specs use distance, lift_distance, slot, drain, mark, next_missing, credit, credit_exact, covered, count, assemble, fragments, reconstruct, advance
+from Rattle.sctp_delivery.specs use
+    advance, assemble, count, covered, credit, credit_exact, distance, drain, fragments, gap_rows,
+    lift_distance, mark, next_missing, reconstruct, reports, sack_exact, slot
 from native.Bits use test_bit, zero-test_bit, bit_or-lt-two-pow, two-pow-lt-two-pow
 from native.Bool use eqb, leb, ltb
 from native.List use replicate, length-replicate, length, take, drop, take-add, take-length
@@ -403,3 +405,30 @@ uninterrupted origin n = replicate n []
 
 pub available : (origin n : ℕ) → n ≤ length (uninterrupted origin n)
 available origin n = omega (length-replicate {A = List Event} n [])
+
+-- RFC 9260 §§3.3.4, 6.2.1, 6.7. Every reported gap position corresponds
+-- to exactly one admission in this exchange. An absent position in the
+-- bitmap has *no* admission above the cumulative prefix, even after gaps
+-- have shifted repeatedly. This links histories to the live gap encoding.
+pub gap_receipt : (n : ℕ) (es : List Event) (d : ℕ) → d < 64 →
+    let t = run n initial es in
+    admissions n initial es (t.1 + d) ≡ count (reports (d + 1) (gap_rows 64 t.2 0))
+gap_receipt n es d inside =
+    let t = run n initial es in
+    grind only (once n es (t.1 + d), sack_exact t.2 d inside)
+
+-- A chunk that the live cumulative predicate releases has one and only
+-- one peer receipt. The incoming ACK belongs to this modeled association.
+pub retired_once : (n origin i : ℕ) (es : List Event) (e : Event) →
+    let s = run n initial es in
+    let t = step n s e in
+    s.0 ≤ i → i < s.0 + 64 →
+    discharged (wire (origin + s.0)) (wire (origin + i))
+        (wire (origin + t.0 + 4294967295)) ≡ true →
+    admissions n initial (es ++ [ e ]) i ≡ 1
+retired_once n origin i es e lo hi released =
+    let s = run n initial es in
+    let exact = retire n origin i s e (safe n initial es (empty n)) lo hi in
+    let before : i < (run n initial (es ++ [ e ])).0 =
+        rw (run_append n initial es [ e ]) (grind only (released, exact)) in
+    acknowledged_once n (es ++ [ e ]) i before
