@@ -177,3 +177,57 @@ abbrev pub forwarded : ℕ → ℕ → ℕ → ℕ × ℕ
 forwarded next mask skip =
     let suffix = drain 64 (cond (ltb skip 64) (mask / 2 ^ skip) 0) in
     ((next + skip + suffix.0) % 2 ^ 32, suffix.1)
+
+-- RFC 9260 §3.3.4. Encode each maximal run in the received bitmap by
+-- its inclusive initial and terminal offsets. Zero means no open run.
+abbrev pub close_gap : ℕ → ℕ → List (ℕ × ℕ)
+close_gap start end = cond (eqb start 0) [] [ (start, end) ]
+
+unfoldable pub gap_rows : ℕ → ℕ → ℕ → List (ℕ × ℕ)
+gap_rows zero mask start = close_gap start 64
+gap_rows (suc fuel) mask start =
+    cond (eqb (mask % 2) 1)
+      (gap_rows fuel (mask / 2) (cond (eqb start 0) (64 - fuel) start))
+      (close_gap start (63 - fuel) ++ gap_rows fuel (mask / 2) 0)
+
+pub rows_step : (n mask start : ℕ) → 0 < n →
+    gap_rows n mask start ≡ cond (eqb (mask % 2) 1)
+      (gap_rows (n - 1) (mask / 2) (cond (eqb start 0) (65 - n) start))
+      (close_gap start (64 - n) ++ gap_rows (n - 1) (mask / 2) 0)
+unfolding gap_rows
+rows_step zero mask start bad = absurd omega
+rows_step (suc n) mask start pos = grind_qf
+
+abbrev pub reports : ℕ → List (ℕ × ℕ) → Bool
+reports i [] = false
+reports i ((lo, hi) ∷ xs) = (leb lo i && leb i hi) || reports i xs
+
+pub closed_gap : (i start end : ℕ) (rows : List (ℕ × ℕ)) →
+    reports i (close_gap start end ++ rows)
+      ≡ ((ltb 0 start && leb start i && leb i end) || reports i rows)
+closed_gap i start end rows = grind
+
+-- The unfinished run lies strictly to the left of the current bit.
+-- An emitted interval denotes either that prefix or a set bit still
+-- to be scanned. In particular no gap can be filled by rounding.
+pub row_exact : (fuel mask start i : ℕ) → fuel ≤ 64 → start ≤ 64 - fuel →
+    reports i (gap_rows fuel mask start) ≡
+        ((ltb 0 start && leb start i && leb i (64 - fuel)) ||
+        (ltb (64 - fuel) i && leb i 64 && test_bit mask (i - (65 - fuel))))
+unfolding gap_rows
+row_exact zero mask start i size early = grind
+row_exact (suc n) mask start i size early =
+    let opened = cond (eqb start 0) (64 - n) start in
+    let ok : opened ≤ 64 - n = grind in
+    let more = row_exact n (mask / 2) opened i omega ok in
+    let fresh = row_exact n (mask / 2) 0 i omega omega in
+    let closed = closed_gap i start (63 - n) (gap_rows n (mask / 2) 0) in
+    grind (more, fresh, closed, test_bit-zero mask, test_bit-div-two mask (i - (65 - n)))
+
+pub sack_exact : (mask i : ℕ) → i < 64 →
+    reports (i + 1) (gap_rows 64 mask 0) ≡ test_bit mask i
+sack_exact mask i bound = grind (row_exact 64 mask 0 (i + 1) omega omega)
+
+pub rows_end : (mask start : ℕ) → gap_rows 0 mask start ≡ close_gap start 64
+unfolding gap_rows
+rows_end mask start = refl

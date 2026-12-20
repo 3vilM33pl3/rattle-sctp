@@ -327,22 +327,12 @@ impl Receiver {
     }
 
     /// RFC 9260 §§3.3.4 and 6.7. Return inclusive, one-based SACK offsets.
-    pub fn gaps(&self) -> Vec<(u16, u16)> {
+    #[total]
+    pub fn gaps(&self) -> Vec<(u16, u16)>
+        ensures { result ≡ specs.gap_rows 64 self.now.mask 0 }
+    {
         let mut gaps = Vec::new();
-        let mut i = 0u32;
-        while i < 64 {
-            if !recorded(self.mask, i) {
-                i += 1;
-                continue;
-            }
-            let first = i + 1;
-            while i < 64 && recorded(self.mask, i) {
-                i += 1;
-            }
-            if first <= 64 && i <= 64 {
-                gaps.push((first as u16, i as u16));
-            }
-        }
+        scan(64, self.mask, 0, &mut gaps);
         gaps
     }
 
@@ -469,5 +459,28 @@ impl Receiver {
         let cumulative = self.cumulative();
         self.queue.forward(cumulative, stream, ssn);
         true
+    }
+}
+
+/// RFC 9260 §§3.3.4 and 6.7. Each bit of this output is characterized
+/// by specs.sack_exact. The final call flushes a run touching slot 64.
+#[total]
+fn scan(fuel: u8, mask: u64, start: u16, rows: &mut Vec<(u16, u16)>)
+    ensures { rows.new ≡ rows.old ++ specs.gap_rows fuel mask start }
+{
+    if fuel == 0 {
+        if start != 0 {
+            rows.push((start, 64));
+        }
+        return;
+    }
+    if mask % 2 == 1 {
+        let first = if start == 0 { 65u16.saturating_sub(fuel as u16) } else { start };
+        scan(fuel - 1, mask / 2, first, rows);
+    } else {
+        if start != 0 {
+            rows.push((start, 64u16.saturating_sub(fuel as u16)));
+        }
+        scan(fuel - 1, mask / 2, 0, rows);
     }
 }

@@ -1,4 +1,9 @@
+from RattleOwnership.References use MutValue
+from std.List use List
 from Prim.Native.Nat use ℕ
 
 abbrev pub drain-size : ℕ → ℕ → ℕ
 drain-size fuel mask = fuel
+
+abbrev pub scan-size : ℕ → ℕ → ℕ → MutValue (List (ℕ × ℕ)) → ℕ
+scan-size fuel mask start rows = fuel

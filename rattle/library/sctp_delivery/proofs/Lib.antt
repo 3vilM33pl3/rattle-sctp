@@ -1,5 +1,6 @@
+from std.List use append_assoc, append-nil
 from Rattle.core.specs.Lemmas.Auto use auto, with_powers
-from Rattle.sctp_delivery.specs use drain_step
+from Rattle.sctp_delivery.specs use drain_step, rows_step, rows_end
 from native.Bits use test_bit_def
 
 pub from Rattle.core.specs.Lemmas.Auto use with_exact_clones as fragment-default_tactic
@@ -8,3 +9,4 @@ pub from Rattle.core.specs.Lemmas.Auto use with_elements as default_tactic
 pub ruleset recorded-default_tactic = (auto, test_bit_def)
 pub ruleset mark-default_tactic = (with_powers)
 pub ruleset drain-default_tactic = (auto, drain_step)
+pub ruleset scan-default_tactic = (auto, rows_step, rows_end, append_assoc, append-nil)
