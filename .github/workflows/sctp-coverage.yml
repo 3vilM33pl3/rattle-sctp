@@ -1,0 +1,50 @@
+name: SCTP coverage
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  requirements:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate the RFC index, evidence links and regression checks
+        working-directory: rattle/tests/library/net/coverage
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 test_coverage.py
+          args=()
+          if [[ -n "$BASE_SHA" && ! "$BASE_SHA" =~ ^0+$ ]]; then
+            args+=(--base "$BASE_SHA")
+          fi
+          python3 check.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+
+  specifications:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build the pinned AnTT checker
+        working-directory: antt
+        run: cargo build --locked --release --package antt
+      - name: Check the eight SCTP specifications without cached proofs
+        shell: bash
+        run: |
+          checker="$PWD/antt/target/release/antt"
+          for crate in sctp sctp_association sctp_control sctp_delivery sctp_transport sctp_window sctp_exchange sctp_engine; do
+            (cd "rattle/library/$crate" && "$checker" check --no-cache specs)
+          done
