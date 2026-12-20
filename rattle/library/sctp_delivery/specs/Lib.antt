@@ -2,7 +2,8 @@
 -- RFC 9260 §§1.6, 6.2 and 6.7. next is the TSN immediately following
 -- the cumulative ACK. Bit zero is the slot for next, bit one for next+1.
 from Prim.Native.Nat use bit_or, suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
-from native.Bits use test_bit, test_bit-zero, test_bit-div-two, test_bit-bit_or, test_bit-two-pow
+from native.Bits use test_bit, zero-test_bit, test_bit-zero, test_bit-div-two, test_bit-bit_or, test_bit-two-pow
+from native.Nat use pow-suc
 from native.Bool use eqb, leb, ltb
 from native.List use take, drop, take-append-drop
 from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
@@ -43,3 +44,124 @@ ready expected ssn unordered = unordered || eqb expected ssn
 
 abbrev pub advance : ℕ → Bool → ℕ
 advance expected unordered = cond unordered expected ((expected + 1) % 65536)
+
+-- Lift the modulo wire TSN to distance from the initial TSN, in an
+-- arbitrary epoch. Every position below 'next' has been acknowledged.
+abbrev pub covered : ℕ → ℕ → ℕ → Bool
+covered next mask i = ltb i next || test_bit mask (i - next)
+
+-- Stripping a contiguous prefix neither invents nor loses a receipt. This
+-- quantifies over every bit, including all the positions above the window.
+pub drain_exact : (fuel mask i : ℕ) →
+    covered (drain fuel mask).0 (drain fuel mask).1 i ≡ test_bit mask i
+drain_exact zero mask i = grind
+drain_exact (suc fuel) mask zero = grind (test_bit-zero mask)
+drain_exact (suc fuel) mask (suc i) =
+    grind (drain_exact fuel (mask / 2) i, test_bit-div-two mask i)
+
+-- At most 64 occupied slots means the first gap is found within 64 steps.
+pub drain_complete : (fuel mask : ℕ) → mask < 2 ^ fuel → test_bit (drain fuel mask).1 0 ≡ false
+drain_complete zero mask small = grind (test_bit-zero mask)
+drain_complete (suc fuel) mask small =
+    let shorter : mask / 2 < 2 ^ fuel = omega (pow-suc 2 fuel) in
+    grind (drain_complete fuel (mask / 2) shorter, test_bit-zero mask)
+
+abbrev pub credit : ℕ → ℕ → ℕ → ℕ × ℕ
+credit next mask d =
+    let suffix = drain 64 (mark mask d) in (next + suffix.0, suffix.1)
+
+pub credit_exact : (next mask d i : ℕ) →
+    covered (credit next mask d).0 (credit next mask d).1 i
+      ≡ (covered next mask i || eqb i (next + d))
+credit_exact next mask d i =
+    grind (drain_exact 64 (mark mask d) (i - next),
+           test_bit-bit_or mask (2 ^ d) (i - next), test_bit-two-pow d (i - next))
+
+-- Absolute labels distinguish successive wraps. This lifting lemma applies
+-- to a wire TSN in the forward half of the serial space (RFC 9260 §1.6).
+pub lift_distance : (next i : ℕ) → next ≤ i → i < next + 2 ^ 31 →
+    distance (next % 2 ^ 32) (i % 2 ^ 32) ≡ i - next
+lift_distance next i lo hi = omega
+
+-- An arbitrary sequence of DATA arrivals, including rejected duplicates.
+-- Empty payloads and resource drops do not reach the scoreboard. The last
+-- component counts admissions of the distinguished absolute TSN 'watch'.
+abbrev pub arrivals : ℕ → ℕ → ℕ → List ℕ → ℕ × ℕ × ℕ
+arrivals next mask watch [] = (next, mask, 0)
+arrivals next mask watch (i ∷ rest) =
+    let fresh = leb next i && ltb (slot mask (i - next)) 64 in
+    let state = cond fresh (credit next mask (i - next)) (next, mask) in
+    let tail = arrivals state.0 state.1 watch rest in
+    (tail.0, tail.1, cond (fresh && eqb i watch) 1 0 + tail.2)
+
+abbrev pub count : Bool → ℕ
+count b = cond b 1 0
+
+-- An accepted TSN remains covered thereafter, each admission changes the
+-- corresponding coverage bit exactly once, and every cumulatively ACKed TSN
+-- came from the input. The count identity proves these jointly by induction.
+pub conservation : (next mask watch : ℕ) (xs : List ℕ) →
+    let done = arrivals next mask watch xs in
+    done.2 + count (covered next mask watch) ≡ count (covered done.0 done.1 watch)
+conservation next mask watch [] = omega
+conservation next mask watch (i ∷ rest) =
+    let fresh = leb next i && ltb (slot mask (i - next)) 64 in
+    let state = cond fresh (credit next mask (i - next)) (next, mask) in
+    let one : cond (fresh && eqb i watch) 1 0 + count (covered next mask watch)
+          ≡ count (covered state.0 state.1 watch) =
+          grind (credit_exact next mask (i - next) watch) in
+    omega (conservation state.0 state.1 watch rest, one)
+
+pub no_replay : (next mask watch : ℕ) (xs : List ℕ) →
+    (arrivals next mask watch xs).2 ≤ 1
+no_replay next mask watch xs = grind (conservation next mask watch xs)
+
+pub no_skipped_ack : (watch : ℕ) (xs : List ℕ) →
+    watch < (arrivals 0 0 watch xs).0 → (arrivals 0 0 watch xs).2 ≡ 1
+no_skipped_ack watch xs past = grind (conservation 0 0 watch xs, zero-test_bit watch)
+
+-- RFC 9260 §§6.5 and 6.6. The projection of a delivery trace onto
+-- one stream consists of its (SSN, unordered) pairs. An unordered
+-- delivery neither needs a particular SSN nor consumes one.
+abbrev pub ordered_count : List (ℕ × Bool) → ℕ
+ordered_count [] = 0
+ordered_count ((ssn, unordered) ∷ rest) = count (not unordered) + ordered_count rest
+
+abbrev pub follows : ℕ → List (ℕ × Bool) → Bool
+follows expected [] = true
+follows expected ((ssn, unordered) ∷ rest) =
+    ready expected ssn unordered && follows (advance expected unordered) rest
+
+pub append_order : (initial ssn : ℕ) (unordered : Bool) (xs : List (ℕ × Bool)) →
+    initial < 65536 →
+    follows initial (xs ++ [ (ssn, unordered) ])
+    ≡ (follows initial xs && ready ((initial + ordered_count xs) % 65536) ssn unordered)
+append_order initial ssn unordered [] bound = grind
+append_order initial ssn unordered ((first, u) ∷ rest) bound =
+    let range : advance initial u < 65536 = grind in
+    grind (append_order (advance initial u) ssn unordered rest range)
+
+-- RFC 9260 §6.9. A fragment run in TSN order is represented by its
+-- sequence of payloads. Concatenation is independent of which two
+-- adjacent runs happened to become contiguous first.
+abbrev pub assemble : List (List ℕ) → List ℕ
+assemble [] = []
+assemble (part ∷ rest) = part ++ assemble rest
+
+pub join_runs : (xs ys : List (List ℕ)) →
+    assemble (xs ++ ys) ≡ assemble xs ++ assemble ys
+join_runs [] ys = refl
+join_runs (part ∷ xs) ys = grind (join_runs xs ys, append_assoc)
+
+abbrev pub fragments : List ℕ → List ℕ → List (List ℕ)
+fragments bytes [] = [ bytes ]
+fragments bytes (size ∷ cuts) = take size bytes ∷ fragments (drop size bytes) cuts
+
+pub reconstruct : (bytes cuts : List ℕ) → assemble (fragments bytes cuts) ≡ bytes
+reconstruct bytes [] = append-nil bytes
+reconstruct bytes (size ∷ cuts) =
+    ap (λ tail. take size bytes ++ tail) (reconstruct (drop size bytes) cuts) ∙ take-append-drop size bytes
+
+abbrev pub wire_credit : ℕ → ℕ → ℕ → ℕ × ℕ
+wire_credit next mask d =
+    let state = credit next mask d in (state.0 % 2 ^ 32, state.1)
