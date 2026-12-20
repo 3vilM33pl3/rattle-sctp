@@ -5,7 +5,7 @@ from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from native.Bool use eqb, leb, ltb
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
-from std.Logic use ◌≢◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Path use refl, ◌≡◌
 
 -- RFC 9260 §§5.1 and 5.2.4, including opening collisions. The caller
@@ -59,3 +59,146 @@ accepts e tag local peer reflected authenticated =
 -- retransmit the indicated wire chunk. Sentinel 255 means no action.
 abbrev pub retry : ℕ → ℕ
 retry s = cond (eqb s 1) 1 (cond (eqb s 2) 10 (cond (eqb s 5) 7 (cond (eqb s 7) 8 255)))
+
+-- Local safety of the control machine, for all numeric events including
+-- unknown ones. No clock or fairness assumption is needed for these lemmas.
+pub state_range : (s e : ℕ) (busy : Bool) → s ≤ 7 → step s e busy ≤ 7
+state_range s e busy valid = grind_qf
+
+pub unauthenticated_cookie : (tag local peer : ℕ) (t : Bool) →
+    accepts 4 tag local peer t false ≡ false
+unauthenticated_cookie tag local peer t = grind_qf
+
+pub invalid_tag : (e tag local peer : ℕ) (t auth : Bool) →
+    tag_ok e tag local peer t ≡ false → accepts e tag local peer t auth ≡ false
+invalid_tag e tag local peer t auth rejected = grind_qf
+
+-- RFC 9260 §§5.1 and 9.2. Expiry retransmits, it never itself advances
+-- the handshake. Give-up after exceeding a retry limit is a distinct event.
+pub timeout_stutters : (s : ℕ) (busy : Bool) → step s 12 busy ≡ s
+timeout_stutters s busy = grind_qf
+
+-- RFC 9260 §9.2. Termination with pending DATA must be exceptional.
+pub graceful_close : (s e : ℕ) (busy : Bool) →
+    0 < s → e ≢ 11 → e ≢ 13 → step s e busy ≡ 0 →
+    (busy ≡ false) × (((s ≡ 5) × (e ≡ 9)) ⊎ ((s ≡ 7) × ((e ≡ 9) ⊎ (e ≡ 10))))
+graceful_close s e busy live normal reachable closed = grind_qf
+
+wait_entry : (s e : ℕ) (busy : Bool) →
+    step s e busy ≡ 1 → (s ≡ 1) ⊎ ((s ≡ 0) × (e ≡ 1))
+wait_entry s e busy wait = grind_qf
+
+echo_entry : (s e : ℕ) (busy : Bool) →
+    step s e busy ≡ 2 → (s ≡ 2) ⊎ ((s ≡ 1) × (e ≡ 3))
+echo_entry s e busy echo = grind_qf
+
+pub established_entry : (s e : ℕ) (busy : Bool) →
+    3 ≤ step s e busy → (3 ≤ s) ⊎ (e ≡ 4) ⊎ ((s ≡ 2) × (e ≡ 5))
+established_entry s e busy up = grind_qf
+
+-- A trace is newest first. Each pair records a validated event and whether
+-- DATA was outstanding at that point. Entries can include arbitrary loss
+-- (no matching event), duplication, late arrivals and timeout events.
+abbrev pub Trace : Type 0
+Trace = List (ℕ × Bool)
+
+abbrev pub replay : Trace → ℕ
+replay [] = 0
+replay (x ∷ past) = step (replay past) x.0 x.1
+
+-- These witnesses concern actual ordering in the history, independently
+-- of the implementation or transition table. A matching subsequence may
+-- be interspersed with arbitrarily many unrelated events.
+abbrev pub Opened : Trace → Type 0
+Opened [] = ⊥
+Opened (x ∷ past) = (x.0 ≡ 1) ⊎ Opened past
+
+abbrev pub Echoed : Trace → Type 0
+Echoed [] = ⊥
+Echoed (x ∷ past) = ((x.0 ≡ 3) × Opened past) ⊎ Echoed past
+
+abbrev pub Handshake : Trace → Type 0
+Handshake [] = ⊥
+Handshake (x ∷ past) =
+    (x.0 ≡ 4) ⊎ ((x.0 ≡ 5) × Echoed past) ⊎ Handshake past
+
+-- RFC 9260 §§4–5. Every reachable association, including every shutdown
+-- state, has evidence of a validated COOKIE ECHO or of an earlier OPEN
+-- followed by INIT ACK and then COOKIE ACK. This is necessary, not
+-- sufficient. The claim applies to every finite trace starting at CLOSED.
+pub record Reachable (xs : Trace) : Type 0 where
+    pub range : replay xs ≤ 7
+    pub opened : replay xs ≡ 1 → Opened xs
+    pub echoed : replay xs ≡ 2 → Echoed xs
+    pub confirmed : 3 ≤ replay xs → Handshake xs
+
+pub handshake_invariant : (xs : Trace) → Reachable xs
+handshake_invariant [] = record {
+    range = omega;
+    opened = λ h. absurd omega;
+    echoed = λ h. absurd omega;
+    confirmed = λ h. absurd omega;
+}
+handshake_invariant (x ∷ past) =
+    let prior = handshake_invariant past in
+    record {
+        range = state_range (replay past) x.0 x.1 prior.range;
+        opened = λ h. elim (wait_entry (replay past) x.0 x.1 h) [
+            inl was ↦ inr (prior.opened was)
+          | inr now ↦ inl now.1 ];
+        echoed = λ h. elim (echo_entry (replay past) x.0 x.1 h) [
+            inl was ↦ inr (prior.echoed was)
+          | inr now ↦ inl (now.1, prior.opened now.0) ];
+        confirmed = λ h. elim (established_entry (replay past) x.0 x.1 h) [
+            inl was ↦ inr (inr (prior.confirmed was))
+          | inr now ↦ elim now [
+                inl passive ↦ inl passive
+              | inr active ↦ inr (inl (active.1, prior.echoed active.0)) ] ];
+    }
+
+-- A completed active open, passive acceptance and simultaneous close
+-- are possible. These witnesses guard against a trivially inert machine.
+pub active_establishment : replay [ (5, false), (3, false), (1, false) ] ≡ 3
+active_establishment = refl
+
+pub crossed_shutdown : replay [ (9, false), (8, false), (6, false), (4, false) ] ≡ 0
+crossed_shutdown = refl
+
+-- RFC 9260 §9.2. A live sender may only enter SHUTDOWN-SENT or
+-- SHUTDOWN-ACK-SENT with an empty queue. A duplicate input leaving
+-- the state unchanged never counts as a fresh entry.
+pub drain_before_send : (s e : ℕ) (busy : Bool) →
+    ((step s e busy ≡ 5) ⊎ (step s e busy ≡ 7)) →
+    step s e busy ≢ s → busy ≡ false
+drain_before_send s e busy sent entered = grind_qf
+
+-- Once the local application or peer has requested a graceful close,
+-- an old cookie or a local OPEN cannot return the same incarnation to
+-- the data-accepting state. It must pass through CLOSED first.
+pub no_reopen : (s e : ℕ) (busy : Bool) →
+    4 ≤ s → (step s e busy ≡ 0) ⊎ (4 ≤ step s e busy)
+no_reopen s e busy closing_now = grind_qf
+
+-- Conditional progress over finite delays. These results assume each
+-- specified response actually arrives before the endpoint gives up.
+-- No progress is claimed for unbounded loss or a peer that fails.
+abbrev pub delay : ℕ → List Bool → ℕ
+delay s [] = s
+delay s (b ∷ bs) = step (delay s bs) 12 b
+
+pub delay_preserves : (s : ℕ) (ticks : List Bool) → delay s ticks ≡ s
+delay_preserves s [] = refl
+delay_preserves s (b ∷ bs) = rw (timeout_stutters (delay s bs) b, delay_preserves s bs) refl
+
+-- RFC 9260 §5.1. Any finite number of timer firings is harmless when
+-- the peer ultimately responds to the INIT and COOKIE ECHO in order.
+pub active_progress : (init cookie : List Bool) →
+    step (delay (step (delay (step 0 1 false) init) 3 false) cookie) 5 false ≡ 3
+active_progress init cookie =
+    rw (delay_preserves (step 0 1 false) init, delay_preserves (step 1 3 false) cookie) refl
+
+-- RFC 9260 §9.2. DATA drains and the peer's acknowledgement arrives.
+pub shutdown_progress : (drain reply : List Bool) →
+    step (delay (step (delay (step 3 6 true) drain) 7 false) reply) 9 false ≡ 0
+shutdown_progress drain reply =
+    rw (delay_preserves (step 3 6 true) drain, delay_preserves (step 4 7 false) reply) refl
