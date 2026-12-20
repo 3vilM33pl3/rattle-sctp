@@ -3,6 +3,7 @@
 // RFC 9260 §§6.2.1, 6.3 and 7.2.4. Gap reports are revocable. The only
 // operation that releases retained DATA is cumulative acknowledgement.
 // Timer, path and missing-report bookkeeping has no mutable access to bytes.
+ghost { from Rattle.sctp_association.specs use accepts, step };
 ghost { from native.List use get_elem? as at };
 ghost { from Rattle.sctp.specs use be16, be32, has_data, distance, padded };
 
@@ -110,6 +111,10 @@ impl Retained {
     /// Even an incorrect empty application queue hint cannot bypass drain.
     #[total]
     pub(super) fn close(&self, machine: &mut sctp_association::Machine, queued: bool, reset: bool)
+        ensures exact {
+            machine.new.phase ≡ step machine.old.phase 6
+                (queued || reset || ltb 0 (length self.now.frames))
+        }
         ensures pending {
             machine.old.phase ≡ 3 → 0 < length self.now.frames → machine.new.phase ≡ 4
         }
@@ -118,6 +123,24 @@ impl Retained {
         }
     {
         machine.local(sctp_association::CLOSE, self.busy(queued, reset));
+    }
+
+    /// The same guard drives the control transition and authorizes emission.
+    #[total]
+    pub(super) fn drain(&self, machine: &mut sctp_association::Machine, queued: bool, reset: bool) -> bool
+        ensures empty {
+            result ≡ not (queued || reset || ltb 0 (length self.now.frames))
+        }
+        ensures exact {
+            machine.new.phase ≡ cond result (step machine.old.phase 7 false) machine.old.phase
+        }
+        ensures pending {
+            machine.old.phase ≡ 4 → machine.new.phase ≡ 5 → result ≡ true
+        }
+    {
+        if self.busy(queued,reset) { return false; }
+        machine.local(sctp_association::DRAINED,false);
+        true
     }
 }
 
@@ -187,6 +210,11 @@ impl Retained {
     #[total]
     pub(super) fn peer_close(&self, machine: &mut sctp_association::Machine,
             queued: bool, reset: bool, event: u8, tag: u32, local: u32, peer: u32, reflected: bool)
+        ensures exact {
+            machine.new.phase ≡ cond (accepts event tag local peer reflected false)
+                (step machine.old.phase event (queued || reset || ltb 0 (length self.now.frames)))
+                machine.old.phase
+        }
         ensures safe {
             0 < machine.old.phase → 0 < length self.now.frames → machine.new.phase ≡ 0 → event ≡ 11
         }
