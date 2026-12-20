@@ -221,7 +221,107 @@ fn port_rebinding(ip: &str) -> io::Result<()> {
     Ok(())
 }
 
+// RFC 4895 §§6.2–6.3, RFC 5061 §§5.1–5.4. Deliberately damage an
+// authenticated ADD and then lose the first genuine acknowledgement.
+fn dynamic_addresses() -> io::Result<()> {
+    let a0 = UdpSocket::bind("127.0.0.1:0")?;
+    let b0 = UdpSocket::bind("127.0.0.2:0")?;
+    let src = a0.local_addr()?;
+    let dst = b0.local_addr()?;
+    let a1 = UdpSocket::bind(("127.0.0.3",src.port()))?;
+    let added = a1.local_addr()?;
+    let client = a0.try_clone()?;
+    let server = b0.try_clone()?;
+    let mut a = UdpAssociation::new(a0,vec![dst],5010,5020,2)?;
+    let mut b = UdpAssociation::new(b0,vec![src],5020,5010,2)?;
+    assert!(!a.enable_asconf(0,b"invalid")?);
+    assert!(a.enable_asconf(3,b"test only endpoint pair key")?);
+    assert!(b.enable_asconf(3,b"test only endpoint pair key")?);
+    assert!(a.open());
+    while !a.endpoint().established() || !b.endpoint().established() {
+        assert!(a.now() < 5000);
+        a.poll()?;
+        b.poll()?;
+    }
+    assert!(a.supports_asconf() && b.supports_asconf());
+    assert!(!a.delete_address(0)? && !a.enable_asconf(4,b"late")?);
+    assert!(a.add_address(a1)? && a.address_pending());
+    assert!(!a.request_primary(0)? && !a.shutdown());
+    a.poll()?;
+    let mut wire = [0u8;2048];
+    let (n,from) = server.recv_from(&mut wire)?;
+    assert!(from == src && wire[12] == 15 && wire[52] == 193);
+    let original = wire[..n].to_vec();
+    wire[21] ^= 1;
+    wire[8..12].copy_from_slice(&[0;4]);
+    let crc = sctp::crc32c(&wire[..n]);
+    wire[8..12].copy_from_slice(&crc.to_le_bytes());
+    client.send_to(&wire[..n],dst)?;
+    b.poll()?;
+    assert!(b.peer_addr(1).is_none());
+    client.send_to(&original,dst)?;
+    b.poll()?;
+    assert_eq!(b.peer_addr(1),Some(added));
+    assert!(!b.path_active(1) && !b.set_primary(1));
+    let (m,_) = client.recv_from(&mut wire)?;
+    assert!(m >= 60 && wire[12] == 15 && wire[52] == 128);
+    let saved = wire[..m].to_vec();
+    assert!(a.peer_addr(1).is_none());
+    loop {
+        assert!(a.now() < 5000);
+        a.poll()?;
+        match server.recv_from(&mut wire) {
+            Ok((n,_)) => { assert_eq!(&wire[..n],original.as_slice()); break; }
+            Err(e) => assert!(e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut),
+        }
+    }
+    client.send_to(&original,dst)?;
+    b.poll()?;
+    let (m,_) = client.peek_from(&mut wire)?;
+    assert_eq!(&wire[..m],saved.as_slice());
+    while a.address_pending() || !a.path_active(1) || !b.path_active(1) {
+        assert!(a.now() < 9000);
+        a.poll()?;
+        b.poll()?;
+    }
+    let result = a.take_address_result().unwrap();
+    assert!(result.path == 1 && result.address == added.ip() && result.cause == 0);
+    assert!(b.peer_addr(2).is_none() && b.primary() == 0);
+    assert!(a.request_primary(1)?);
+    while a.address_pending() {
+        assert!(a.now() < 11000);
+        a.poll()?;
+        b.poll()?;
+    }
+    assert!(a.take_address_result().unwrap().cause == 0 && b.primary() == 1);
+    assert!(b.send(1,7,false,None,b"new address"));
+    while b.endpoint().busy() {
+        assert!(a.now() < 13000);
+        b.poll()?;
+        a.poll()?;
+    }
+    assert_eq!(a.pop().unwrap().payload.as_slice(),b"new address");
+    assert!(a.delete_address(1)?);
+    while a.address_pending() {
+        assert!(a.now() < 15000);
+        a.poll()?;
+        b.poll()?;
+    }
+    assert_eq!(a.take_address_result().unwrap().cause,0);
+    assert!(a.peer_addr(1).is_none() && b.peer_addr(1).is_none() && b.primary() == 0);
+    assert!(!a.heartbeat(1) && !b.set_primary(1) && !a.delete_address(0)?);
+    assert!(a.shutdown());
+    while !a.endpoint().finished() || !b.endpoint().finished() {
+        assert!(a.now() < 18000);
+        a.poll()?;
+        b.poll()?;
+    }
+    assert!(!a.endpoint().failed() && !b.endpoint().failed());
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
+    dynamic_addresses()?;
     port_rebinding("127.0.0.1")?;
     port_rebinding("::1")?;
     exercise("127.0.0.1", "127.0.0.2", true)?;
