@@ -1,8 +1,10 @@
 # SCTP requirement evidence
 
-The [matrix](requirements.csv) indexes uppercase requirement keywords in [RFC 3758](https://www.rfc-editor.org/rfc/rfc3758), [RFC 6525](https://www.rfc-editor.org/rfc/rfc6525), [RFC 6951](https://www.rfc-editor.org/rfc/rfc6951) and [RFC 9260](https://www.rfc-editor.org/rfc/rfc9260). Use it to trace an individual rule to the code, proof and test that support a specific claim.
+The [matrix](requirements.csv) indexes 1,079 occurrences of uppercase requirement keywords in [RFC 3758](https://www.rfc-editor.org/rfc/rfc3758), [RFC 4895](https://www.rfc-editor.org/rfc/rfc4895.html), [RFC 5061](https://www.rfc-editor.org/rfc/rfc5061.html), [RFC 6525](https://www.rfc-editor.org/rfc/rfc6525), [RFC 6951](https://www.rfc-editor.org/rfc/rfc6951) and [RFC 9260](https://www.rfc-editor.org/rfc/rfc9260). Use it to trace an individual rule to the code, proof and test that support a specific claim.
 
-For example, `9260/6.3.1/04` means the fourth keyword occurrence in [RFC 9260 §6.3.1](https://www.rfc-editor.org/rfc/rfc9260#section-6.3.1). The row records the [timing decision](../../../../library/sctp_transport/src/lib.rt), its `ack_timing:karn` postcondition and a [window reopening test](../../../../library/sctp_engine/src/tests.rt). That postcondition assumes the caller correctly classifies retransmissions. The test exercises one way that classification can go wrong.
+Read the [handshake walkthrough](../../../../docs/SCTP_HANDSHAKE.md) to trace a cookie check from the RFC into a proof. For the reverse lookup, the [proof catalogue](../../../../docs/SCTP_PROOFS.md) links individual contracts and theorems to the rules they support.
+
+For example, `9260/6.3.1/04` means the fourth keyword occurrence in [RFC 9260 §6.3.1](https://www.rfc-editor.org/rfc/rfc9260.html#section-6.3.1-2.5.1). The row records the [timing decision](../../../../library/sctp_transport/src/lib.rt#L143-L154), its `ack_timing:karn` postcondition and a [window reopening test](../../../../library/sctp_engine/src/tests.rt#L249). That postcondition assumes the caller correctly classifies retransmissions. The test exercises one way that classification can go wrong.
 
 ## How to read a row
 
@@ -30,7 +32,7 @@ To audit the index against independent copies of the RFC texts, download the exa
 
 ```sh
 dir=$(mktemp -d)
-for n in 3758 6525 6951 9260; do
+for n in 3758 4895 5061 6525 6951 9260; do
   curl --fail --silent --show-error "https://www.rfc-editor.org/rfc/rfc$n.txt" -o "$dir/$n.txt"
 done
 python3 check.py --sources "$dir"

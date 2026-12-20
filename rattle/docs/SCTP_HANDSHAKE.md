@@ -111,7 +111,7 @@ In [`cookie_is_bound_and_fresh`](../library/sctp_engine/src/tests.rt#L36-L59) th
 
 The first proof deliberately follows one endpoint. To ask whether **both** sides can finish setup after a rejected cookie, we need to track two states and say which replies the peer could have generated. [`sctp_lifecycle::session`](../library/sctp_lifecycle/src/lib.rt#L87-L107) does that for a single opening, one reliable record and a graceful close.
 
-Use the [`tagged_retry_to_reflected_complete` test](../library/sctp_lifecycle/src/tests.rt#L5-L16) as a second example. This time A's tag is 77 and Z's is 93. The pair starts in (COOKIE-WAIT, CLOSED). Each input records the **wire chunk type**, the **tag** and a **flag**. During setup the flag matters only on COOKIE ECHO, where it represents the result of all cookie checks. The stateless INIT exchange is represented by its INIT ACK.
+Use the [`tagged_retry_to_reflected_complete` test](../library/sctp_lifecycle/src/tests.rt#L5-L15) as a second example. This time A's tag is 77 and Z's is 93. The pair starts in (COOKIE-WAIT, CLOSED). Each input records the **wire chunk type**, the **tag** and a **flag**. During setup the flag matters only on COOKIE ECHO, where it represents the result of all cookie checks. The stateless INIT exchange is represented by its INIT ACK.
 
 | Input | A afterwards | Z afterwards | Why |
 |---|---|---|---|
