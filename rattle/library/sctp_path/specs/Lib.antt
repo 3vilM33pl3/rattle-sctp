@@ -1,0 +1,38 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- RFC 9260 §§5.4, 8.1–8.3. Confirmation is distinct from reachability.
+-- A path can be idle and unconfirmed, or confirmed and temporarily down.
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from native.Bool use leb
+from native.Nat use mod-lt
+from std.Bool use Bool, cond, true, false, not, ◌&&◌
+from std.Path use ◌≡◌
+
+abbrev pub State : Type 0
+State = Bool × Bool × ℕ
+
+abbrev pub initial : Bool → State
+initial verified = (verified, false, 0)
+
+abbrev pub available : State → Bool
+available s = s.0 && not s.1
+
+-- RFC 9260 §§8.2–8.3. Compare the mathematical count before saturation,
+-- so even a maximum u32 threshold can be exceeded. Freeze when inactive.
+abbrev pub miss : ℕ → State → State
+miss limit s = cond s.1 s (s.0, leb limit s.2, min 4294967295 (s.2 + 1))
+
+abbrev pub charge : Bool → Bool → Bool
+charge confirmed current = confirmed && current
+
+-- Milliseconds, rounded inwards for an odd RTO (§8.3).
+abbrev pub delay : ℕ → ℕ → ℕ → ℕ
+delay interval rto random =
+    let half = rto / 2 in interval + rto - half + random % (2 * half + 1)
+
+pub jitter_bounds : (interval rto random : ℕ) →
+    let d = delay interval rto random in
+    (2 * interval + rto ≤ 2 * d) × (2 * d ≤ 2 * interval + 3 * rto)
+jitter_bounds interval rto random =
+    let width = 2 * (rto / 2) + 1 in
+    let bound : random % width < width = mod-lt random omega in
+    (omega, omega)

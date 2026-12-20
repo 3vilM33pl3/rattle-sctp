@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Per-destination reachability (RFC 9260 §§5.4, 8.1–8.3). Only an
+//! acknowledged outstanding transmission may be credited to this path.
+
+#[derive(Drop)]
+pub struct Health {
+    verified: bool,
+    down: bool,
+    failures: u32,
+}
+
+impl Health {
+    #[total]
+    pub fn new(confirmed: bool) -> Self
+        ensures { (result.verified, result.down, result.failures) ≡ specs.initial confirmed }
+    {
+        Self { verified: confirmed, down: false, failures: 0 }
+    }
+
+    #[total]
+    pub fn confirmed(&self) -> bool
+        ensures { result ≡ self.now.verified }
+    {
+        self.verified
+    }
+
+    /// RFC 9260 §5.4. Only a confirmed, reachable path may carry new DATA.
+    #[total]
+    pub fn active(&self) -> bool
+        ensures { result ≡ specs.available (self.now.verified, self.now.down, self.now.failures) }
+        ensures usable { result ≡ true → (self.now.verified ≡ true) × (self.now.down ≡ false) }
+    {
+        self.verified && !self.down
+    }
+
+    #[total]
+    pub fn inactive(&self) -> bool
+        ensures { result ≡ self.now.down }
+    {
+        self.down
+    }
+
+    #[total]
+    pub fn errors(&self) -> u32
+        ensures { result ≡ self.now.failures }
+    {
+        self.failures
+    }
+
+    /// Apply one T3 expiry or one expired heartbeat (RFC 9260 §§8.2–8.3).
+    #[total]
+    pub fn miss(&mut self, limit: u32)
+        ensures exact {
+            (self.new.verified, self.new.down, self.new.failures) ≡
+                specs.miss limit (self.old.verified, self.old.down, self.old.failures)
+        }
+        ensures frozen { self.old.down ≡ true → self.new ≡ self.old }
+        ensures threshold { self.old.down ≡ false → self.new.down ≡ ltb limit (self.old.failures + 1) }
+    {
+        if !self.down {
+            self.down = self.failures >= limit;
+            self.failures = self.failures.saturating_add(1);
+        }
+    }
+
+    /// Credit only a validated heartbeat echo or a newly acknowledged
+    /// DATA transmission attributed to this destination (RFC 9260 §8.2).
+    #[total]
+    pub fn ack(&mut self)
+        ensures { (self.new.verified, self.new.down, self.new.failures) ≡ specs.initial true }
+    {
+        self.verified = true;
+        self.down = false;
+        self.failures = 0;
+    }
+}
+
+/// RFC 9260 §§5.4, 8.1. Idle alternate and verification misses are local.
+#[total]
+pub fn counts_against_association(confirmed: bool, current: bool) -> bool
+    ensures { result ≡ specs.charge confirmed current }
+{
+    confirmed && current
+}
+
+/// RFC 9260 §8.3. Use a fresh random word for each scheduled heartbeat.
+#[total]
+pub fn delay(interval: u32, rto: u32, random: u32) -> u64
+    ensures exact { result ≡ specs.delay interval rto random }
+    ensures jitter { (2 * interval + rto ≤ 2 * result) × (2 * result ≤ 2 * interval + 3 * rto) }
+{
+    let half = rto as u64 / 2;
+    let jitter = random as u64 % (2 * half + 1);
+    interval as u64 + rto as u64 - half + jitter
+}
+
+/// RFC 9260 §§5.4, 8.3. The stored Heartbeat Info includes the path,
+/// nonce and timestamp. Match every byte before the local RTO expires.
+#[total]
+pub fn validates(expected: &[u8], echo: &[u8], sent: u64, now: u64, deadline: u64) -> bool
+    ensures sound {
+        result ≡ true → (0 < length expected.now) × (echo.now ≡ expected.now)
+            × (sent ≤ now) × (now < deadline)
+    }
+    ensures complete {
+        0 < length expected.now → echo.now ≡ expected.now →
+            sent ≤ now → now < deadline → result ≡ true
+    }
+{
+    !expected.is_empty() && sent <= now && now < deadline && echo == expected
+}
