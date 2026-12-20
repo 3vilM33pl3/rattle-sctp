@@ -124,6 +124,7 @@ fn adjacent(left: &Run, right: &Run) -> bool
         && left.unordered == right.unordered && (left.unordered || left.ssn == right.ssn)
 }
 
+#[total]
 fn join(mut left: Run, right: Run) -> Run
     ensures { result.payload ≡ left.payload ++ right.payload }
     ensures extent { (result.first ≡ left.first) × (result.last ≡ right.last) }
@@ -157,8 +158,12 @@ pub struct Receiver {
 }
 
 impl Receiver {
+    #[total]
     pub fn new(initial_tsn: u32, streams: u16) -> Self
         ensures { (result.next ≡ initial_tsn) × (result.mask ≡ 0) × (result.queue.used ≡ 0) }
+        ensures streams { length result.queue.expected ≡ streams }
+        ensures first { (i : ℕ) → i < streams → at result.queue.expected i ≡ Some 0 }
+        ensures empty { (result.queue.pending ≡ []) × (result.queue.delivered ≡ []) }
     {
         Self {
             next: initial_tsn, mask: 0,
@@ -250,32 +255,29 @@ impl Queue {
     }
 
     // Complete messages blocked by a hole on one stream never delay other streams.
-    fn flush(&mut self, stream: u16) {
-        let index = stream as usize;
-        loop {
-            if index >= self.expected.len() {
-                return;
-            }
-            let expected = self.expected[index];
-            let mut i = 0;
-            while i < self.pending.len() {
-                let run = &self.pending[i];
-                if run.stream == stream && run.begin && run.end && ready(expected, run.ssn, run.unordered) {
-                    break;
-                }
+    #[total]
+    fn flush(&mut self, stream: u16)
+        ensures window { self.new.used ≡ self.old.used }
+    {
+        let mut i = 0;
+        while i < self.pending.len() {
+            if self.pending[i].stream == stream && self.release(i) {
+                i = 0;
+            } else {
                 i += 1;
-            }
-            if i >= self.pending.len() {
-                return;
-            }
-            if !self.release(i) {
-                return;
             }
         }
     }
 
+    #[total]
     fn insert(&mut self, mut run: Run) -> bool
+        ensures charge { result ≡ true → self.new.used ≡ self.old.used + length run.payload }
+        ensures limit { result ≡ true → self.new.used ≤ 65536 }
         ensures unchanged { result ≡ false → self.new ≡ self.old }
+        ensures complete {
+            run.begin ≡ true → run.end ≡ true → length run.payload ≤ 16384 →
+            self.old.used + length run.payload ≤ 65536 → result ≡ true
+        }
     {
         let length = run.payload.len();
         if length > 16384 || self.used > 65536 || length > 65536 - self.used as usize {
@@ -329,6 +331,7 @@ impl Queue {
     }
 }
 
+#[total]
 fn fragment(tsn: u32, stream: u16, ssn: u16, ppid: u32, flags: u8, bytes: &[u8]) -> Run
     ensures { result.payload ≡ bytes.now }
     ensures extent { (result.first ≡ tsn) × (result.last ≡ tsn) }
@@ -349,9 +352,16 @@ fn fragment(tsn: u32, stream: u16, ssn: u16, ppid: u32, flags: u8, bytes: &[u8])
 impl Receiver {
     /// True means this TSN was newly accepted, irrespective of whether
     /// the corresponding complete message was ready for the application.
-    /// RFC 9260 §6.5 requires ACK-and-discard for invalid stream identifiers.
+    /// RFC 9260 §6.5 recommends ACK-and-discard for invalid stream identifiers.
     /// The calling association emits the accompanying Invalid Stream error.
+    #[total]
     pub fn receive(&mut self, tsn: u32, stream: u16, ssn: u16, ppid: u32, flags: u8, payload: &[u8]) -> bool
+        ensures progress {
+            specs.slot self.old.mask (specs.distance self.old.next tsn) < 64 →
+            0 < length payload.now → length payload.now ≤ 16384 →
+            self.old.queue.used + length payload.now ≤ 65536 →
+            flags % 4 ≡ 3 → result ≡ true
+        }
         ensures accepted {
             result ≡ true →
             let d = specs.distance self.old.next tsn in
@@ -359,6 +369,10 @@ impl Receiver {
             × ((self.new.next, self.new.mask) ≡ specs.wire_credit self.old.next self.old.mask d)
         }
         ensures maximal { result ≡ true → test_bit self.new.mask 0 ≡ false }
+        ensures charge {
+            result ≡ true → self.new.queue.used ≡ self.old.queue.used
+                + cond (ltb stream (min 65535 (length self.old.queue.expected))) (length payload.now) 0
+        }
         ensures rejected {
             result ≡ false → self.new ≡ self.old
         }
@@ -403,8 +417,17 @@ impl Receiver {
 
     /// RFC 6525 §5.2.2 E3. The caller checks the Sender's Last Assigned
     /// TSN and completes any deferred reset (E2) before calling this.
+    #[total]
     pub fn reset_stream(&mut self, stream: u16) -> bool
         ensures denied { result ≡ false → self.new ≡ self.old }
+        ensures idle {
+            stream < length self.old.queue.expected → self.old.queue.pending ≡ [] → result ≡ true
+        }
+        ensures queues {
+            (self.new.queue.pending ≡ self.old.queue.pending)
+            × (self.new.queue.delivered ≡ self.old.queue.delivered)
+            × (self.new.queue.used ≡ self.old.queue.used)
+        }
         ensures reset { result ≡ true → self.new.queue.expected ≡ replace self.old.queue.expected stream 0 }
         ensures ack { (self.new.next ≡ self.old.next) × (self.new.mask ≡ self.old.mask) }
     {
@@ -437,7 +460,11 @@ fn abandoned(run: &Run, cumulative: u32) -> bool
 }
 
 impl Queue {
-    fn discard(&mut self, i: usize) {
+    #[total]
+    fn discard(&mut self, i: usize)
+        ensures count { i < length self.old.pending → length self.old.pending ≡ length self.new.pending + 1 }
+        ensures credit { self.new.used ≤ self.old.used }
+    {
         if i < self.pending.len() {
             let run = self.pending.swap_remove(i);
             self.used = self.used.saturating_sub(run.payload.len().min(65536) as u32);
@@ -446,7 +473,10 @@ impl Queue {
 
     // RFC 3758 §3.6. Offer complete stranded messages in SSN order, then
     // continue at the first SSN after the abandoned range.
-    fn forward(&mut self, cumulative: u32, stream: u16, ssn: u16) {
+    #[total]
+    fn forward(&mut self, cumulative: u32, stream: u16, ssn: u16)
+        ensures credit { self.new.used ≤ self.old.used }
+    {
         let index = stream as usize;
         let mut i = 0;
         while i < self.pending.len() {
@@ -464,7 +494,7 @@ impl Queue {
         if skip >= 32768 {
             return;
         }
-        loop {
+        'stranded: loop {
             let mut best = None;
             let mut lowest = 65535u16;
             let mut j = 0;
@@ -500,7 +530,10 @@ impl Queue {
 impl Receiver {
     /// RFC 3758 §3.6. Only for a negotiated FORWARD TSN carrying one
     /// ordered stream. A stale or ambiguous skip leaves all state unchanged.
+    #[total]
     pub fn forward(&mut self, tsn: u32, stream: u16, ssn: u16) -> bool
+        ensures credit { self.new.queue.used ≤ self.old.queue.used }
+        ensures maximal { result ≡ true → test_bit self.new.mask 0 ≡ false }
         ensures valid {
             let skip = specs.forward_amount self.old.next tsn in
             result ≡ (ltb stream (min 65535 (length self.old.queue.expected))

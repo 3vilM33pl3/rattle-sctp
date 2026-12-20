@@ -1,9 +1,43 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.sctp_delivery.crate.given use impl-Receiver-2-reset_stream-given, impl-Queue-flush-given, impl-Queue-insert-given, impl-Queue-2-forward-given
+from native.List use length
+from std.Path use ◌≡◌
 from RattleOwnership.References use MutValue
-from std.List use List
-from Prim.Native.Nat use ℕ
+from std.List use List, []
+from Prim.Native.Nat use ℕ, ◌-◌, ◌+◌, ◌*◌, ◌^◌, ◌≤◌
 
 abbrev pub drain-size : ℕ → ℕ → ℕ
 drain-size fuel mask = fuel
 
 abbrev pub scan-size : ℕ → ℕ → ℕ → MutValue (List (ℕ × ℕ)) → ℕ
 scan-size fuel mask start rows = fuel
+
+abbrev pub impl-Queue-flush {𝓁} : impl-Queue-flush-given {𝓁, _}
+impl-Queue-flush = record {
+    loop-i = λ now. now.self.old.used ≡ now.args.self.old.used;
+    loop-i-measure = λ now. 2 ^ 64 * length now.self.pending + (length now.self.pending - now.i);
+}
+
+abbrev pub impl-Queue-insert {𝓁} : impl-Queue-insert-given {𝓁, _}
+impl-Queue-insert = record {
+    loop-other = λ now. now.self.old.used ≡ now.args.self.old.used;
+    loop-other-measure = λ now. length now.other-iterator;
+    loop-i = λ now. now.self.old.used ≡ now.args.self.old.used;
+    loop-i-measure = λ now. length now.self.pending - now.i;
+}
+
+abbrev pub impl-Queue-2-forward {𝓁} : impl-Queue-2-forward-given {𝓁, _}
+impl-Queue-2-forward = record {
+    loop-i = λ now. now.self.old.used ≤ now.args.self.old.used;
+    loop-i-measure = λ now. length now.self.pending - now.i;
+    stranded = λ now. now.self.old.used ≤ now.args.self.old.used;
+    stranded-measure = λ now. length now.self.pending;
+    loop-j = λ now. now.self.old.used ≤ now.args.self.old.used;
+    loop-j-measure = λ now. length now.self.pending - now.j;
+}
+
+abbrev pub impl-Receiver-2-reset_stream {𝓁} : impl-Receiver-2-reset_stream-given {𝓁, _}
+impl-Receiver-2-reset_stream = record {
+    loop-run = λ now. now.args.self.old.queue.pending ≡ [] → now.run-iterator ≡ [];
+}

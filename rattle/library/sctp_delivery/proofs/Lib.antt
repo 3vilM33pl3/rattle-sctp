@@ -1,6 +1,6 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-from Rattle.sctp_delivery.crate.needs use credit-returns-clause-maximal-goal
+from Rattle.sctp_delivery.crate.needs use credit-returns-clause-maximal-goal, impl-Receiver-3-forward-returns-clause-maximal-goal
 from native.List use get_elem?-eq-none
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from std.List use append_assoc, append-nil
@@ -21,3 +21,8 @@ pub ruleset impl-Receiver-2-gaps-default_tactic = (auto, sack_exact)
 pub credit-returns-clause-maximal {𝓁} : credit-returns-clause-maximal-goal {𝓁}
 credit-returns-clause-maximal known =
     grind_qf only (known.drain-count.ensures.value, drain_complete 64 known.mark.result known.mark.range)
+
+pub impl-Receiver-3-forward-returns-clause-maximal {𝓁} : impl-Receiver-3-forward-returns-clause-maximal-goal {𝓁}
+impl-Receiver-3-forward-returns-clause-maximal known =
+    grind_qf only (known.end-self, known.drain-count.ensures.value,
+        drain_complete 64 known.if-skip-lt64.mask known.ranges-if-skip-lt64.mask)
