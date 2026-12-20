@@ -2,7 +2,7 @@
 
 This is an experimental SCTP slice for x86-64 Linux. It has two layers:
 
-* [`library/sctp`](../library/sctp) contains total wire-format helpers from [RFC 9260](https://www.rfc-editor.org/rfc/rfc9260): header and chunk parsing, DATA flags, serial-number helpers, and CRC32C packet checksums.
+* [`library/sctp`](../library/sctp) contains wire-format helpers and associated contracts from [RFC 9260](https://www.rfc-editor.org/rfc/rfc9260): header and chunk parsing, DATA flags, serial-number helpers, and CRC32C packet checksums.
 * [`library/std/src/net/sctp.rt`](../library/std/src/net/sctp.rt) and its `sctp/` modules expose native Linux one-to-one and one-to-many endpoints, record boundaries, notifications, multihoming, and selected socket options from [RFC 6458](https://www.rfc-editor.org/rfc/rfc6458). The SCTP state machine, congestion control, retransmission, and association management remain in the Linux kernel.
 
 The implementation is a fork-side adaptation of [3vilM33pl3/rust-sctp at `b81351507`](https://github.com/3vilM33pl3/rust-sctp/commit/b81351507). The interop fixture compares a Rattle endpoint with that fork's stage-1 compiler, not with an independently implemented SCTP stack.
@@ -24,8 +24,8 @@ Run these from `rattle/` after bootstrapping. They are commands to reproduce the
 
 ```sh
 bazel test --define checked=off //library/sctp:sctp_test
-bazel test --define checked=off //tests/library/net:sctp_loopback
-bazel test --define checked=off //library/std/tests/sctp_options:sctp_options
+bazel test --define checked=off //tests/library/net:sctp_loopback_test
+bazel test --define checked=off //library/std/tests/sctp_options:sctp_options_test
 ```
 
 The loopback tests cover one-to-one and one-to-many associations, IPv4/IPv6, record boundaries, shutdown notifications, multihoming, and selected option behavior. `sctp_options` exercises option layouts and rejects oversized variable-length inputs. The test definitions require Linux SCTP and loopback access.
@@ -39,11 +39,21 @@ tests/library/net/sctp_interop/run.sh \
 
 The fixture exchanges data on stream 1, checks the PPID `0x01020304`, and sends a reply in the opposite direction. It needs a Linux kernel with SCTP enabled and the rust-sctp stage-1 compiler and libraries available.
 
+The wire-model check is separate from the kernel-backed implementation tests. From `rattle/`, check the AnTT specifications directly with:
+
+```sh
+cd library/sctp && ../../build/cargo/release/antt check --no-cache specs
+```
+
+This command checks the model in `specs/`; it does not establish correctness of the native socket wrapper or of the Linux kernel.
+
 ## Small example
 
 The standard-library endpoint API is intentionally close to the existing TCP-style API:
 
 ```rattle
+#![dialect(Rust)]
+
 use std::io::{self, Read};
 use std::net::{SctpListener, SctpStream};
 
@@ -62,7 +72,7 @@ For message metadata, set a default [`SctpSendInfo`](../library/std/src/net/sctp
 
 ## Scope and assumptions
 
-This is not a complete SCTP protocol implementation or a full protocol proof. The wire crate proves local arithmetic and bounds properties for the helpers it contains; the kernel-backed layer relies on foreign Linux calls and on the kernel's SCTP implementation. Kernel ABI layouts, socket-option numbers, native byte order, address encoding, scheduler behavior, and the host's SCTP configuration are external assumptions and are not checked by Rattle at runtime.
+This is not a complete SCTP protocol implementation or a full protocol proof. The wire crate contains local arithmetic and bounds contracts for the helpers it contains; the kernel-backed layer relies on foreign Linux calls and on the kernel's SCTP implementation. Kernel ABI layouts, socket-option numbers, native byte order, address encoding, scheduler behavior, and the host's SCTP configuration are external assumptions and are not checked by Rattle at runtime.
 
 In particular:
 
