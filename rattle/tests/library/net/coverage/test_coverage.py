@@ -41,6 +41,32 @@ class Coverage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "removed"):
             check.compare(old, {})
 
+    def test_auth_address_and_rebinding_evidence_is_live(self):
+        for key, test_name in [
+            ("4895/6.2/07", "independent_asconf_vector"),
+            ("4895/6.3/01", "reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc"),
+            ("5061/5.1/14", "dynamic_addresses"),
+            ("5061/5.2/01", "asconf_sequence_and_correlation"),
+            ("5061/6/04", "asconf_without_auth_cannot_complete_a_handshake"),
+            ("6951/5.4/01", "port_rebinding"),
+            ("9260/6.4.1/02", "main"),
+        ]:
+            with self.subTest(key=key):
+                row = self.rows[key]
+                self.assertTrue(row["test"].endswith("#" + test_name))
+                check.check_evidence({key: row})
+                with self.assertRaisesRegex(ValueError, "index differs"):
+                    check.check_index({k: v for k, v in self.rows.items() if k != key})
+
+    def test_mobility_and_lifecycle_proof_links_cannot_disappear(self):
+        for key in ("5061/5.2/01", "5061/5.3/23", "6951/5.4/01", "9260/9.2/26"):
+            with self.subTest(key=key):
+                row = self.rows[key]
+                self.assertTrue(row["proof"])
+                check.check_ref("proof", row["proof"], check.ROOT)
+                with self.assertRaisesRegex(ValueError, "proof link removed"):
+                    check.compare({key: row}, {key: {**row, "proof": ""}})
+
     def test_unverified_upgrades_and_orphans(self):
         r = self.rows["9260/6.3.1/04"]
         for change in [dict(implementation=""), dict(test=""), dict(scope=""),
@@ -62,6 +88,20 @@ class Coverage(unittest.TestCase):
             for name in ("idle", "missing"):
                 with self.subTest(name=name), self.assertRaisesRegex(ValueError, "unresolved"):
                     check.check_ref("test", fixture + "#" + name, root)
+
+    def test_only_the_link_fixture_entry_point_is_a_test(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture = root / "rattle" / check.LINKS_FIXTURE
+            fixture.parent.mkdir(parents=True)
+            fixture.write_text("fn client() {}\nfn main() {}\n")
+            check.check_ref("test", check.LINKS_FIXTURE + "#main", root)
+            for kind, symbol in [("test", "client"), ("implementation", "main"), ("proof", "main")]:
+                with self.subTest(kind=kind), self.assertRaises(ValueError):
+                    check.check_ref(kind, check.LINKS_FIXTURE + "#" + symbol, root)
+            fixture.write_text("// fn main() {}\n")
+            with self.assertRaisesRegex(ValueError, "unresolved"):
+                check.check_ref("test", check.LINKS_FIXTURE + "#main", root)
 
     def test_lost_symbols_and_wrong_evidence_kinds(self):
         with tempfile.TemporaryDirectory() as directory:

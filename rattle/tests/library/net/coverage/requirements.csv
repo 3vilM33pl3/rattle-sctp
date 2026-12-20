@@ -81,105 +81,105 @@ id,line,keyword,status,scope,implementation,proof,test
 3758/4.3/02,998,MUST,unmapped,,,,
 3758/4.3/03,1003,MUST,unmapped,,,,
 3758/4.3/04,1005,MUST,unmapped,,,,
-4895/3.1/01,215,MUST,unmapped,,,,
+4895/3.1/01,215,MUST,partial,Emit RANDOM with type 0x8002,library/sctp_engine/src/auth.rt#configure,,library/sctp_engine/src/auth_tests.rt#unpadded_key_vectors_and_numeric_order
 4895/3.1/02,237,MUST,unmapped,,,,
 4895/3.1/03,238,MUST NOT,unmapped,,,,
 4895/3.1/04,239,MUST,unmapped,,,,
-4895/3.1/05,241,MUST,unmapped,,,,
-4895/3.2/01,268,MUST,unmapped,,,,
-4895/3.2/02,289,MUST,unmapped,,,,
-4895/3.2/03,290,MUST NOT,unmapped,,,,
+4895/3.1/05,241,MUST,partial,Require a single RANDOM when parsing the peer profile,library/sctp_engine/src/auth.rt#read,,library/sctp_engine/src/auth_tests.rt#authentication_requires_complete_compatible_offer_and_key
+4895/3.2/01,268,MUST,partial,Emit CHUNKS with type 0x8003,library/sctp_engine/src/auth.rt#configure,,library/sctp_engine/src/auth_tests.rt#unpadded_key_vectors_and_numeric_order
+4895/3.2/02,289,MUST,partial,Zero pad the two-entry chunk list to a word boundary,library/sctp_engine/src/auth.rt#append,,library/sctp_engine/src/auth_tests.rt#unpadded_key_vectors_and_numeric_order
+4895/3.2/03,290,MUST NOT,partial,Append two padding bytes to a six-byte CHUNKS TLV,library/sctp_engine/src/auth.rt#append,,library/sctp_engine/src/auth_tests.rt#unpadded_key_vectors_and_numeric_order
 4895/3.2/04,291,MUST,unmapped,,,,
-4895/3.2/05,293,MUST,unmapped,,,,
-4895/3.2/06,298,MUST NOT,unmapped,,,,
+4895/3.2/05,293,MUST,partial,Include one CHUNKS parameter in the negotiated profile,library/sctp_engine/src/auth.rt#configure,,library/sctp_engine/src/auth_tests.rt#cookie_binds_the_peer_offer_and_fallback_keeps_base_association
+4895/3.2/06,298,MUST NOT,partial,Advertise only ASCONF and ASCONF-ACK as requiring AUTH,library/sctp_engine/src/auth.rt#configure,,library/sctp_engine/src/auth_tests.rt#unpadded_key_vectors_and_numeric_order
 4895/3.2/07,300,MUST,unmapped,,,,
-4895/3.3/01,304,MUST,unmapped,,,,
-4895/3.3/02,324,MUST,unmapped,,,,
-4895/3.3/03,344,MUST,unmapped,,,,
-4895/3.3/04,346,MUST,unmapped,,,,
+4895/3.3/01,304,MUST,partial,Require SHA-256 in the peer list before enabling ASCONF,library/sctp_engine/src/auth.rt#supported,,library/sctp_engine/src/auth_tests.rt#authentication_requires_complete_compatible_offer_and_key
+4895/3.3/02,324,MUST,partial,Emit HMAC-ALGO with type 0x8004,library/sctp_engine/src/auth.rt#configure,,library/sctp_engine/src/auth_tests.rt#unpadded_key_vectors_and_numeric_order
+4895/3.3/03,344,MUST,partial,Zero pad a single SHA-256 identifier,library/sctp_engine/src/auth.rt#append,,library/sctp_engine/src/auth_tests.rt#unpadded_key_vectors_and_numeric_order
+4895/3.3/04,346,MUST,partial,Add two padding bytes after the six-byte HMAC-ALGO TLV,library/sctp_engine/src/auth.rt#append,,library/sctp_engine/src/auth_tests.rt#unpadded_key_vectors_and_numeric_order
 4895/3.3/05,346,MUST,unmapped,,,,
-4895/3.3/06,349,MUST,unmapped,,,,
+4895/3.3/06,349,MUST,partial,Reject incomplete profile parameters and odd HMAC list lengths,library/sctp_engine/src/auth.rt#read,,library/sctp_engine/src/auth_tests.rt#authentication_requires_complete_compatible_offer_and_key
 4895/3.3/07,365,MUST,unmapped,,,,
 4895/4.1/01,410,MUST,unmapped,,,,
 4895/4.1/02,413,MUST,unmapped,,,,
 4895/4.1/03,419,MUST,unmapped,,,,
 4895/4.1/04,420,MUST,unmapped,,,,
 4895/4.1/05,421,MUST,unmapped,,,,
-4895/5.1/01,472,MUST,unmapped,,,,
-4895/5.1/02,475,SHOULD,unmapped,,,,
+4895/5.1/01,472,MUST,partial,Emit chunk type 15 for SHA-256 AUTH,library/sctp_engine/src/auth.rt#wrap,,library/sctp_engine/src/auth_tests.rt#independent_asconf_vector
+4895/5.1/02,475,SHOULD,partial,Set AUTH flags to zero,library/sctp_engine/src/auth.rt#wrap,,library/sctp_engine/src/auth_tests.rt#independent_asconf_vector
 4895/5.1/03,475,MUST,unmapped,,,,
 4895/5.1/04,492,MUST,unmapped,,,,
 4895/5.1/05,493,MUST NOT,unmapped,,,,
 4895/5.1/06,493,MUST,unmapped,,,,
-4895/5.1/07,496,MUST NOT,unmapped,,,,
-4895/6.1/01,515,MUST,unmapped,,,,
-4895/6.1/02,517,MUST,unmapped,,,,
+4895/5.1/07,496,MUST NOT,partial,Accept only the two-chunk AUTH and ASCONF or ASCONF-ACK layout,library/sctp_engine/src/auth.rt#verify,,library/sctp_engine/src/auth_tests.rt#reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc
+4895/6.1/01,515,MUST,partial,Include one RANDOM per AUTH offer on both sides of the handshake,library/sctp_engine/src/auth.rt#configure,,library/sctp_engine/src/auth_tests.rt#cookie_binds_the_peer_offer_and_fallback_keeps_base_association
+4895/6.1/02,517,MUST,partial,Reject RANDOM values whose length differs from 32 bytes,library/sctp_engine/src/auth.rt#read,,library/sctp_engine/src/auth_tests.rt#authentication_requires_complete_compatible_offer_and_key
 4895/6.1/03,519,MUST,unmapped,,,,
 4895/6.1/04,520,SHOULD,unmapped,,,,
 4895/6.1/05,529,MAY,unmapped,,,,
-4895/6.1/06,533,MUST,unmapped,,,,
-4895/6.1/07,535,SHOULD,unmapped,,,,
+4895/6.1/06,533,MUST,partial,Offer SHA-256 in both handshake directions when configured,library/sctp_engine/src/auth.rt#configure,,library/sctp_engine/src/auth_tests.rt#cookie_binds_the_peer_offer_and_fallback_keeps_base_association
+4895/6.1/07,535,SHOULD,partial,Select the sole supported SHA-256 algorithm from a multi-entry offer,library/sctp_engine/src/auth.rt#supported,,library/sctp_engine/src/auth_tests.rt#unpadded_key_vectors_and_numeric_order
 4895/6.1/08,536,MUST,unmapped,,,,
-4895/6.1/09,538,MUST NOT,unmapped,,,,
-4895/6.1/10,541,MAY,unmapped,,,,
-4895/6.1/11,552,MUST,unmapped,,,,
-4895/6.2/01,583,MUST,unmapped,,,,
+4895/6.1/09,538,MUST NOT,partial,Reject reconfiguration after installing the initial profile,library/sctp_engine/src/auth.rt#configure,,library/sctp_engine/src/auth_tests.rt#authentication_requires_complete_compatible_offer_and_key
+4895/6.1/10,541,MAY,partial,Provision one nonempty endpoint pair key with a nonzero identifier,library/sctp_engine/src/auth.rt#configure,,library/sctp_engine/src/auth_tests.rt#cookie_binds_the_peer_offer_and_fallback_keeps_base_association
+4895/6.1/11,552,MUST,partial,Order the unpadded TLVs as unsigned network-order integers before key concatenation,library/sctp_engine/src/auth.rt#establish,,library/sctp_engine/src/auth_tests.rt#unpadded_key_vectors_and_numeric_order
+4895/6.2/01,583,MUST,partial,Protect the negotiated ADD request and its response with AUTH,library/sctp_engine/src/auth.rt#wrap,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 4895/6.2/02,584,MAY,unmapped,,,,
-4895/6.2/03,586,MUST,unmapped,,,,
-4895/6.2/04,589,MUST,unmapped,,,,
-4895/6.2/05,590,MUST,unmapped,,,,
+4895/6.2/03,586,MUST,partial,Encode the configured endpoint pair key identifier,library/sctp_engine/src/auth.rt#wrap,,library/sctp_engine/src/auth_tests.rt#independent_asconf_vector
+4895/6.2/04,589,MUST,partial,Place the entire ASCONF immediately after AUTH,library/sctp_engine/src/auth.rt#wrap,,library/sctp_engine/src/auth_tests.rt#independent_asconf_vector
+4895/6.2/05,590,MUST,partial,Send ASCONF and ASCONF-ACK in their own AUTH bundles,library/sctp_engine/src/auth.rt#wrap,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 4895/6.2/06,593,MUST,unmapped,,,,
-4895/6.2/07,598,MUST,unmapped,,,,
-4895/6.2/08,640,MUST,unmapped,,,,
-4895/6.3/01,648,MUST,unmapped,,,,
-4895/6.3/02,651,MUST,unmapped,,,,
-4895/6.3/03,655,MUST,unmapped,,,,
+4895/6.2/07,598,MUST,partial,Match an independently generated HMAC-SHA-256 vector over zeroed AUTH and one ASCONF,library/sctp_engine/src/auth.rt#wrap,,library/sctp_engine/src/auth_tests.rt#independent_asconf_vector
+4895/6.2/08,640,MUST,partial,Reject changes to padding after a protected payload,library/sctp_engine/src/auth.rt#verify,,library/sctp_engine/src/auth_tests.rt#reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc
+4895/6.3/01,648,MUST,partial,Reject bare ASCONF-ACK without AUTH,library/sctp_engine/src/auth.rt#verify,,library/sctp_engine/src/auth_tests.rt#reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc
+4895/6.3/02,651,MUST,partial,Require identifier 3 and a valid SHA-256 MAC,library/sctp_engine/src/auth.rt#verify,,library/sctp_engine/src/auth_tests.rt#reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc
+4895/6.3/03,655,MUST,partial,Discard a protected chunk with an unsupported HMAC identifier,library/sctp_engine/src/auth.rt#verify,,library/sctp_engine/src/auth_tests.rt#reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc
 4895/6.3/04,655,SHOULD,unmapped,,,,
 4895/6.3/05,659,MUST,unmapped,,,,
-4895/6.3/06,661,MUST,unmapped,,,,
-4895/6.3/07,664,MUST,unmapped,,,,
-4895/6.3/08,681,MUST,unmapped,,,,
+4895/6.3/06,661,MUST,partial,Reject a different key with the same identifier,library/sctp_engine/src/auth.rt#verify,,library/sctp_engine/src/auth_tests.rt#reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc
+4895/6.3/07,664,MUST,partial,Reject an unknown shared key identifier,library/sctp_engine/src/auth.rt#verify,,library/sctp_engine/src/auth_tests.rt#reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc
+4895/6.3/08,681,MUST,partial,Ignore a forged ADD after the caller recomputes CRC32c,library/sctp_engine/src/auth.rt#verify,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 4895/6.3/09,699,MUST,unmapped,,,,
 4895/6.3/10,706,MUST,unmapped,,,,
 4895/6.3/11,706,MUST,unmapped,,,,
 4895/6.3/12,713,MUST,unmapped,,,,
 4895/6.3/13,714,MUST,unmapped,,,,
 4895/6.3/14,715,MUST,unmapped,,,,
-4895/6.3/15,717,MUST,unmapped,,,,
-4895/6.3/16,750,MUST NOT,unmapped,,,,
+4895/6.3/15,717,MUST,partial,Verify ASCONF-ACK against association state reconstructed from the signed offer,library/sctp_engine/src/auth.rt#verify,,library/sctp_engine/src/auth_tests.rt#cookie_binds_the_peer_offer_and_fallback_keeps_base_association
+4895/6.3/16,750,MUST NOT,partial,Carry the public peer key vector in the state cookie,library/sctp_engine/src/handshake.rt#on_init,,library/sctp_engine/src/auth_tests.rt#cookie_binds_the_peer_offer_and_fallback_keeps_base_association
 4895/8.4/01,870,MUST,unmapped,,,,
 4895/8.4/02,871,MUST,unmapped,,,,
-5061/3/01,180,MUST,unmapped,,,,
+5061/3/01,180,MUST,partial,Advance the expected serial with wrapping addition after an authenticated operation,library/sctp_engine/src/asconf.rt#accept_request,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/3/02,189,SHOULD,unmapped,,,,
 5061/3/03,193,MUST,unmapped,,,,
 5061/3/04,196,SHOULD,unmapped,,,,
-5061/4.1.1/01,241,MUST,unmapped,,,,
-5061/4.1.1/02,245,MUST,unmapped,,,,
-5061/4.1.1/03,247,MUST,unmapped,,,,
-5061/4.1.1/04,277,MUST,unmapped,,,,
+5061/4.1.1/01,241,MUST,partial,Send a cached acknowledgement again for a duplicate authenticated ADD,library/sctp_engine/src/asconf.rt#accept_request,library/sctp_engine/src/mobility.rt#request_action:replay,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/4.1.1/02,245,MUST,partial,Wrap a single address operation with AUTH before transmission,library/sctp_engine/src/asconf.rt#start_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/4.1.1/03,247,MUST,partial,Drop an ADD with a corrupted MAC and a repaired CRC,library/sctp_engine/src/asconf.rt#receive_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/4.1.1/04,277,MUST,partial,Require a concrete lookup address to match a current peer IP,library/sctp_engine/src/asconf.rt#accept_request,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/4.1.1/05,289,MAY,unmapped,,,,
-5061/4.1.1/06,290,MUST,unmapped,,,,
-5061/4.1.1/07,293,MUST NOT,unmapped,,,,
+5061/4.1.1/06,290,MUST,partial,Include an IPv6 lookup address before the Delete IP TLV,library/sctp_engine/src/asconf.rt#request,,library/sctp_engine/src/asconf.rt#asconf_sequence_and_correlation
+5061/4.1.1/07,293,MUST NOT,partial,Encode only numeric IPv4 or IPv6 addresses in an ASCONF,library/sctp_engine/src/asconf.rt#address,,library/sctp_engine/src/asconf.rt#asconf_sequence_and_correlation
 5061/4.1.1/08,293,MUST,unmapped,,,,
 5061/4.1.1/09,302,MUST,unmapped,,,,
 5061/4.1.1/10,305,MUST,unmapped,,,,
-5061/4.1.2/01,318,MUST,unmapped,,,,
-5061/4.1.2/02,320,MUST,unmapped,,,,
-5061/4.1.2/03,370,MAY,unmapped,,,,
+5061/4.1.2/01,318,MUST,partial,Authenticate the response before queuing or caching it,library/sctp_engine/src/asconf.rt#accept_request,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/4.1.2/02,320,MUST,partial,Reject a bare ASCONF-ACK at the authentication gate,library/sctp_engine/src/auth.rt#verify,,library/sctp_engine/src/auth_tests.rt#reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc
+5061/4.1.2/03,370,MAY,partial,Acknowledge a successful ADD without result TLVs,library/sctp_engine/src/asconf.rt#response,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/4.2/01,416,MAY,unmapped,,,,
 5061/4.2/02,418,MUST,unmapped,,,,
 5061/4.2/03,419,SHOULD,unmapped,,,,
 5061/4.2.1/01,441,MUST NOT,unmapped,,,,
 5061/4.2.1/02,460,MUST NOT,unmapped,,,,
 5061/4.2.1/03,462,MUST,unmapped,,,,
-5061/4.2.2/01,501,MUST NOT,unmapped,,,,
+5061/4.2.2/01,501,MUST NOT,partial,Echo the Delete IP correlation ID in a failure response,library/sctp_engine/src/asconf.rt#response,,library/sctp_engine/src/asconf.rt#asconf_sequence_and_correlation
 5061/4.2.2/02,516,MUST NOT,unmapped,,,,
 5061/4.2.2/03,519,MUST,unmapped,,,,
-5061/4.2.3/01,557,MUST NOT,unmapped,,,,
+5061/4.2.3/01,557,MUST NOT,partial,Require the expected correlation ID on a single error indication,library/sctp_engine/src/asconf.rt#ack_cause,,library/sctp_engine/src/asconf.rt#asconf_sequence_and_correlation
 5061/4.2.4/01,598,MUST NOT,unmapped,,,,
-5061/4.2.4/02,606,MAY,unmapped,,,,
+5061/4.2.4/02,606,MAY,partial,Accept a request to prefer an active peer address,library/sctp_engine/src/asconf.rt#change_peer,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/4.2.4/03,608,MAY,unmapped,,,,
-5061/4.2.5/01,652,MAY,unmapped,,,,
+5061/4.2.5/01,652,MAY,partial,Recognize the eight-byte ASCONF-ACK as implicit success,library/sctp_engine/src/asconf.rt#ack_cause,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/4.2.5/02,656,MAY,unmapped,,,,
 5061/4.2.6/01,698,MUST,unmapped,,,,
 5061/4.2.6/02,699,SHOULD NOT,unmapped,,,,
@@ -187,81 +187,81 @@ id,line,keyword,status,scope,implementation,proof,test
 5061/4.2.6/04,713,MUST NOT,unmapped,,,,
 5061/4.2.6/05,714,MUST,unmapped,,,,
 5061/4.2.7/01,719,MUST,unmapped,,,,
-5061/4.2.7/02,722,MUST,unmapped,,,,
+5061/4.2.7/02,722,MUST,partial,"Advertise AUTH, ASCONF and ASCONF-ACK together when enabled",library/sctp_engine/src/packet.rt#init,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/4.2.7/03,753,MUST NOT,unmapped,,,,
-5061/4.2.7/04,758,MUST NOT,unmapped,,,,
+5061/4.2.7/04,758,MUST NOT,partial,Share one Supported Extensions TLV with stream reset,library/sctp_engine/src/packet.rt#init,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/4.2.7/05,762,MUST NOT,unmapped,,,,
 5061/5.1/01,976,MUST,unmapped,,,,
-5061/5.1/02,979,MUST,unmapped,,,,
-5061/5.1/03,983,MUST,unmapped,,,,
-5061/5.1/04,984,MUST,unmapped,,,,
-5061/5.1/05,984,MUST,unmapped,,,,
-5061/5.1/06,987,MUST,unmapped,,,,
-5061/5.1/07,997,MUST,unmapped,,,,
-5061/5.1/08,1016,MUST,unmapped,,,,
-5061/5.1/09,1020,MUST,unmapped,,,,
+5061/5.1/02,979,MUST,partial,Encode one address operation with the serial as correlation ID,library/sctp_engine/src/asconf.rt#request,,library/sctp_engine/src/asconf.rt#asconf_sequence_and_correlation
+5061/5.1/03,983,MUST,partial,Assign a serial to each authenticated request,library/sctp_engine/src/asconf.rt#start_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.1/04,984,MUST,partial,"Use consecutive serials for ADD, SET PRIMARY and DELETE",library/sctp_engine/src/asconf.rt#start_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.1/05,984,MUST,partial,Use the initial TSN for the first request,library/sctp_engine/src/asconf.rt#start_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.1/06,987,MUST,partial,Increment the next serial exactly once per newly queued change,library/sctp_engine/src/asconf.rt#start_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.1/07,997,MUST,partial,Start the T4 deadline from the selected path RTO,library/sctp_engine/src/asconf.rt#start_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.1/08,1016,MUST,partial,Clear the pending change on a matching successful acknowledgement,library/sctp_engine/src/asconf.rt#accept_result,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.1/09,1020,MUST,partial,Parse one correlated error and reject truncated replies,library/sctp_engine/src/asconf.rt#ack_cause,,library/sctp_engine/src/asconf.rt#asconf_sequence_and_correlation
 5061/5.1/10,1037,MUST NOT,unmapped,,,,
 5061/5.1/11,1037,MUST,unmapped,,,,
-5061/5.1/12,1040,MUST,unmapped,,,,
-5061/5.1/13,1073,MUST NOT,unmapped,,,,
-5061/5.1/14,1074,MUST,unmapped,,,,
+5061/5.1/12,1040,MUST,partial,Retry the pending request after losing its first acknowledgement,library/sctp_engine/src/asconf.rt#retry_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.1/13,1073,MUST NOT,partial,Reuse the original parameter bytes on T4 expiry,library/sctp_engine/src/asconf.rt#retry_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.1/14,1074,MUST,partial,Preserve the full authenticated request on same-path retransmission,library/sctp_engine/src/asconf.rt#retry_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.1/15,1075,MAY,unmapped,,,,
 5061/5.1.1/01,1090,MUST NOT,unmapped,,,,
-5061/5.1.1/02,1094,MAY,unmapped,,,,
-5061/5.1.1/03,1097,MUST,unmapped,,,,
+5061/5.1.1/02,1094,MAY,partial,Permit a single pending change on each sender,library/sctp_engine/src/asconf.rt#start_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.1.1/03,1097,MUST,partial,Reject SET PRIMARY while an ADD remains outstanding,library/sctp_engine/src/asconf.rt#start_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.1.1/04,1108,MUST,unmapped,,,,
 5061/5.1.1/05,1113,MUST,unmapped,,,,
-5061/5.1.1/06,1127,MUST NOT,unmapped,,,,
+5061/5.1.1/06,1127,MUST NOT,partial,Limit local address requests to the established phase,library/sctp_engine/src/asconf.rt#start_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.1.1/07,1131,SHOULD,unmapped,,,,
 5061/5.1.1/08,1144,MUST NOT,unmapped,,,,
-5061/5.2/01,1154,SHOULD,unmapped,,,,
-5061/5.2/02,1191,MUST,unmapped,,,,
-5061/5.2/03,1193,MUST,unmapped,,,,
-5061/5.2/04,1202,MAY,unmapped,,,,
+5061/5.2/01,1154,SHOULD,partial,Apply an operation only for an authenticated expected serial at the admission gate,library/sctp_engine/src/asconf.rt#accept_request,library/sctp_engine/src/mobility.rt#request_action:apply,library/sctp_engine/src/asconf.rt#asconf_sequence_and_correlation
+5061/5.2/02,1191,MUST,partial,Require the SHA-256 AUTH prefix before parsing the single ASCONF,library/sctp_engine/src/asconf.rt#receive_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.2/03,1193,MUST,partial,Reject a negative authentication verdict before serial admission,library/sctp_engine/src/mobility.rt#request_action,library/sctp_engine/src/mobility.rt#request_action:reject,library/sctp_engine/src/asconf.rt#asconf_sequence_and_correlation
+5061/5.2/04,1202,MAY,partial,Replace the one-entry response cache after processing the next serial,library/sctp_engine/src/asconf.rt#accept_request,library/sctp_engine/src/mobility.rt#request_action:progress,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.2/05,1247,MUST,unmapped,,,,
 5061/5.2/06,1249,MUST,unmapped,,,,
 5061/5.2/07,1251,MUST,unmapped,,,,
 5061/5.2/08,1252,MUST,unmapped,,,,
-5061/5.2/09,1267,MUST,unmapped,,,,
-5061/5.2/10,1273,MUST,unmapped,,,,
+5061/5.2/09,1267,MUST,partial,Copy the request correlation ID into the Error Cause Indication,library/sctp_engine/src/asconf.rt#response,,library/sctp_engine/src/asconf.rt#asconf_sequence_and_correlation
+5061/5.2/10,1273,MUST,partial,Queue the signed reply after processing a single operation,library/sctp_engine/src/asconf.rt#accept_request,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.2/11,1297,MAY,unmapped,,,,
-5061/5.2/12,1302,MUST,unmapped,,,,
+5061/5.2/12,1302,MUST,partial,Send the ASCONF-ACK to the confirmed ingress path,library/sctp_engine/src/asconf.rt#accept_request,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.2/13,1307,MUST,unmapped,,,,
 5061/5.2/14,1308,MUST,unmapped,,,,
 5061/5.3/01,1325,MUST,unmapped,,,,
 5061/5.3/02,1329,MUST,unmapped,,,,
-5061/5.3/03,1337,MUST NOT,unmapped,,,,
-5061/5.3/04,1352,MUST,unmapped,,,,
-5061/5.3/05,1353,MUST NOT,unmapped,,,,
+5061/5.3/03,1337,MUST NOT,partial,Keep a new local socket outside the usable route set until ADD succeeds,library/sctp_engine/src/asconf.rt#accept_result,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.3/04,1352,MUST,partial,Verify a newly learned IPv4 destination before allowing primary selection,library/sctp_engine/src/asconf.rt#install,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.3/05,1353,MUST NOT,partial,Block immediate primary selection of an unconfirmed peer address,library/sctp_engine/src/asconf.rt#install,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.3/06,1357,MAY,unmapped,,,,
-5061/5.3/07,1361,MAY,unmapped,,,,
+5061/5.3/07,1361,MAY,partial,Enable the added local address for verification and traffic after its ACK,library/sctp_engine/src/asconf.rt#accept_result,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.3/08,1366,MUST,unmapped,,,,
 5061/5.3/09,1367,MUST NOT,unmapped,,,,
 5061/5.3/10,1372,MUST,unmapped,,,,
 5061/5.3/11,1372,MUST NOT,unmapped,,,,
 5061/5.3/12,1377,MUST,unmapped,,,,
-5061/5.3/13,1378,MUST NOT,unmapped,,,,
+5061/5.3/13,1378,MUST NOT,partial,Retire the local send path while its deletion is outstanding,library/sctp_engine/src/asconf.rt#start_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.3/14,1381,MUST,unmapped,,,,
 5061/5.3/15,1383,MUST,unmapped,,,,
-5061/5.3/16,1386,MUST NOT,unmapped,,,,
-5061/5.3/17,1388,MUST NOT,unmapped,,,,
+5061/5.3/16,1386,MUST NOT,partial,Refuse to send a deletion without another active path,library/sctp_engine/src/asconf.rt#start_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.3/17,1388,MUST NOT,partial,Reject deletion while the local endpoint has just one usable address,library/sctp_engine/src/asconf.rt#delete_address,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.3/18,1391,MUST NOT,unmapped,,,,
-5061/5.3/19,1407,MUST NOT,unmapped,,,,
-5061/5.3/20,1412,MUST,unmapped,,,,
-5061/5.3/21,1414,MUST NOT,unmapped,,,,
-5061/5.3/22,1420,MUST,unmapped,,,,
-5061/5.3/23,1421,MUST,unmapped,,,,
+5061/5.3/19,1407,MUST NOT,partial,Select a different active source path for a local deletion,library/sctp_engine/src/asconf.rt#start_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.3/20,1412,MUST,partial,Return cause 0x00a0 for deletion of the last remaining peer IP,library/sctp_engine/src/asconf.rt#change_peer,library/sctp_engine/src/mobility.rt#deletion:last,library/sctp_engine/src/asconf.rt#asconf_sequence_and_correlation
+5061/5.3/21,1414,MUST NOT,partial,Allow peer deletion only when a different address remains,library/sctp_engine/src/asconf.rt#change_peer,library/sctp_engine/src/mobility.rt#deletion:safe,library/sctp_engine/src/asconf.rt#asconf_sequence_and_correlation
+5061/5.3/22,1420,MUST,partial,Require the deletion target to differ from the source,library/sctp_engine/src/asconf.rt#change_peer,library/sctp_engine/src/mobility.rt#deletion:safe,library/sctp_engine/src/asconf.rt#asconf_sequence_and_correlation
+5061/5.3/23,1421,MUST,partial,Use cause 0x00a2 for source deletion when another address remains,library/sctp_engine/src/asconf.rt#change_peer,library/sctp_engine/src/mobility.rt#deletion:origin,library/sctp_engine/src/asconf.rt#asconf_sequence_and_correlation
 5061/5.3/24,1428,MUST,unmapped,,,,
 5061/5.3/25,1440,MUST,unmapped,,,,
 5061/5.3/26,1442,MUST NOT,unmapped,,,,
-5061/5.3/27,1468,MUST,unmapped,,,,
-5061/5.3/28,1469,MUST NOT,unmapped,,,,
+5061/5.3/27,1468,MUST,partial,Retire a non-source peer address when a different address remains,library/sctp_engine/src/asconf.rt#change_peer,library/sctp_engine/src/mobility.rt#deletion:allowed,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.3/28,1469,MUST NOT,partial,Block future primary selection and heartbeat sends on a retired path,library/sctp_engine/src/asconf.rt#retire,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.3/29,1470,MUST,unmapped,,,,
 5061/5.3/30,1474,MAY,unmapped,,,,
-5061/5.3/31,1478,MUST,unmapped,,,,
-5061/5.3/32,1479,MUST,unmapped,,,,
+5061/5.3/31,1478,MUST,partial,Start an added peer path in the unconfirmed state,library/sctp_engine/src/asconf.rt#install,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/5.3/32,1479,MUST,partial,Wait for path verification before selecting the newly added primary,library/sctp_engine/src/asconf.rt#install,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.3/33,1535,SHOULD,unmapped,,,,
-5061/5.3/34,1537,MUST NOT,unmapped,,,,
+5061/5.3/34,1537,MUST NOT,partial,Make the pending ADD socket available for DATA only after a successful ACK,library/sctp_engine/src/asconf.rt#accept_result,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.3/35,1539,MUST NOT,unmapped,,,,
 5061/5.3/36,1540,MAY,unmapped,,,,
 5061/5.3/37,1541,MAY,unmapped,,,,
@@ -274,20 +274,20 @@ id,line,keyword,status,scope,implementation,proof,test
 5061/5.3.2/02,1608,MUST,unmapped,,,,
 5061/5.3.2/03,1612,MUST,unmapped,,,,
 5061/5.4/01,1619,MAY,unmapped,,,,
-5061/5.4/02,1620,MUST,unmapped,,,,
+5061/5.4/02,1620,MUST,partial,Send a request naming an active local address,library/sctp_engine/src/asconf.rt#request_primary,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.4/03,1635,MAY,unmapped,,,,
-5061/5.4/04,1641,SHOULD,unmapped,,,,
+5061/5.4/04,1641,SHOULD,partial,Prefer the verified requested destination for the next DATA record,library/sctp_engine/src/asconf.rt#change_peer,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
 5061/5.4/05,1644,SHOULD NOT,unmapped,,,,
 5061/5.5/01,1655,MUST,unmapped,,,,
 5061/5.5/02,1657,MUST,unmapped,,,,
 5061/5.5/03,1659,MUST,unmapped,,,,
 5061/5.5/04,1664,MUST,unmapped,,,,
 5061/5.5/05,1667,MUST,unmapped,,,,
-5061/6/01,1691,MUST,unmapped,,,,
-5061/6/02,1744,SHOULD NOT,unmapped,,,,
-5061/6/03,1751,MUST,unmapped,,,,
-5061/6/04,1757,MUST NOT,unmapped,,,,
-5061/6/05,1759,MUST,unmapped,,,,
+5061/6/01,1691,MUST,partial,Configure a nonzero shared key identifier and pre-shared key before opening,library/sctp_engine/src/udp.rt#enable_asconf,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/6/02,1744,SHOULD NOT,partial,Construct address change requests using concrete bound IPv4 addresses,library/sctp_engine/src/asconf.rt#start_change,,tests/library/net/sctp_engine_udp.rt#dynamic_addresses
+5061/6/03,1751,MUST,partial,Silently discard an ASCONF advertisement without AUTH when locally enabled,library/sctp_engine/src/handshake.rt#on_init,,library/sctp_engine/src/auth_tests.rt#asconf_without_auth_cannot_complete_a_handshake
+5061/6/04,1757,MUST NOT,partial,Suppress COOKIE ECHO on a locally enabled handshake advertising ASCONF without AUTH,library/sctp_engine/src/handshake.rt#on_init_ack,,library/sctp_engine/src/auth_tests.rt#asconf_without_auth_cannot_complete_a_handshake
+5061/6/05,1759,MUST,partial,Report failure on an unsafe INIT ACK when locally enabled,library/sctp_engine/src/handshake.rt#on_init_ack,,library/sctp_engine/src/auth_tests.rt#asconf_without_auth_cannot_complete_a_handshake
 5061/6/06,1805,SHOULD,unmapped,,,,
 5061/6/07,1807,SHOULD,unmapped,,,,
 5061/6/08,1819,MAY,unmapped,,,,
@@ -411,7 +411,7 @@ id,line,keyword,status,scope,implementation,proof,test
 6951/5.3/03,324,MUST,unmapped,,,,
 6951/5.3/04,327,MUST,partial,Apply SCTP CRC independent of outer address family,library/sctp_engine/src/packet.rt#packet,library/sctp/src/lib.rt#crc32c:unnamed,tests/library/net/sctp_engine_udp.rt#exercise
 6951/5.3/05,328,SHOULD,unmapped,,,,
-6951/5.4/01,349,MUST,unmapped,,,,
+6951/5.4/01,349,MUST,partial,"Update a unique enabled UDP mapping after source IP, CRC and verification tag checks",library/sctp_engine/src/udp.rt#ingress,library/sctp_engine/src/mobility.rt#port_change:bound,tests/library/net/sctp_engine_udp.rt#port_rebinding
 6951/5.4/02,355,MUST,unmapped,,,,
 6951/5.5/01,364,MUST,unmapped,,,,
 6951/5.5/02,366,MUST NOT,partial,Retry after silent loss on an alternate UDP path without an ICMP notification,library/sctp_engine/src/sender.rt#tick,,tests/library/net/sctp_engine_udp.rt#exercise
@@ -592,14 +592,14 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/5.1/01,2741,MUST,unmapped,,,,
 9260/5.1/02,2742,SHOULD,unmapped,,,,
 9260/5.1/03,2748,MUST,unmapped,,,,
-9260/5.1/04,2751,MUST,unmapped,,,,
-9260/5.1/05,2755,MUST,unmapped,,,,
+9260/5.1/04,2751,MUST,partial,Match INIT ACK against the initiator tag in the two-peer control model,library/sctp_engine/src/handshake.rt#on_init,library/sctp_lifecycle/specs/Lib.antt#authenticated,library/sctp_engine/src/tests.rt#live_session_agrees_through_loss_drain_and_reflection
+9260/5.1/05,2755,MUST,partial,Include a signed state cookie carrying the negotiated public vector,library/sctp_engine/src/handshake.rt#on_init,,library/sctp_engine/src/auth_tests.rt#cookie_binds_the_peer_offer_and_fallback_keeps_base_association
 9260/5.1/06,2760,MUST NOT,unmapped,,,,
 9260/5.1/07,2770,MAY,unmapped,,,,
-9260/5.1/08,2771,MUST,unmapped,,,,
+9260/5.1/08,2771,MUST,partial,Send COOKIE ECHO as the sole chunk during the initial handshake,library/sctp_engine/src/handshake.rt#on_init_ack,,library/sctp_engine/src/tests.rt#live_session_agrees_through_loss_drain_and_reflection
 9260/5.1/09,2772,MUST NOT,unmapped,,,,
 9260/5.1/10,2777,MAY,unmapped,,,,
-9260/5.1/11,2779,MUST,unmapped,,,,
+9260/5.1/11,2779,MUST,partial,Send COOKIE ACK alone after a valid cookie,library/sctp_engine/src/handshake.rt#on_cookie,,library/sctp_engine/src/tests.rt#live_session_agrees_through_loss_drain_and_reflection
 9260/5.1/12,2791,MUST NOT,unmapped,,,,
 9260/5.1/13,2792,MUST,unmapped,,,,
 9260/5.1/14,2795,MUST,unmapped,,,,
@@ -609,9 +609,9 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/5.1/18,2808,SHOULD,unmapped,,,,
 9260/5.1/19,2809,SHOULD,unmapped,,,,
 9260/5.1/20,2812,MUST,unmapped,,,,
-9260/5.1/21,2821,MUST,unmapped,,,,
+9260/5.1/21,2821,MUST,partial,Immediately SACK a first valid DATA fragment even when received out of order,library/sctp_engine/src/input.rt#on_data,,library/sctp_engine/src/tests.rt#live_session_agrees_through_loss_drain_and_reflection
 9260/5.1/22,2822,SHOULD,unmapped,,,,
-9260/5.1/23,2825,MUST,unmapped,,,,
+9260/5.1/23,2825,MUST,partial,Initialize the sender cumulative point one before the initial TSN,library/sctp_engine/src/lib.rt#seeded,library/sctp_engine/src/retained.rt#new:unnamed,library/sctp_engine/src/tests.rt#live_session_agrees_through_loss_drain_and_reflection
 9260/5.1.1/01,2834,MUST,unmapped,,,,
 9260/5.1.1/02,2840,MUST,unmapped,,,,
 9260/5.1.1/03,2843,MUST,unmapped,,,,
@@ -826,7 +826,7 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/6.4/07,4163,SHOULD,partial,Use the original path for the first fast retransmission,library/sctp_engine/src/sender.rt#acknowledge,,library/sctp_engine/src/tests.rt#three_distinct_reports_repair_one_hole_before_t3
 9260/6.4/08,4167,MAY,unmapped,,,,
 9260/6.4.1/01,4184,SHOULD,partial,Choose an available alternate if the primary is blocked,library/sctp_path/src/lib.rt#preferred,library/sctp_path/src/lib.rt#preferred:unavailable,library/sctp_path/src/tests.rt#recover_primary_or_stay_on_usable_alternate
-9260/6.4.1/02,4191,SHOULD,partial,Switch both addresses on timeout with two disjoint configured socket pairs,library/sctp_engine/src/sender.rt#failed_attempt,library/sctp_transport/src/lib.rt#active_path:selected,tests/library/net/sctp_engine_udp.rt#multihomed_failover
+9260/6.4.1/02,4191,SHOULD,partial,Switch both bound addresses on DATA timeout after the primary veth link goes down,library/sctp_engine/src/sender.rt#failed_attempt,library/sctp_transport/src/lib.rt#active_path:selected,tests/library/net/sctp_links/src/main.rt#main
 9260/6.5/01,4201,MUST,partial,Discard invalid stream payloads without consuming credit,library/sctp_delivery/src/lib.rt#receive,library/sctp_delivery/src/lib.rt#receive:charge,library/sctp_delivery/src/tests.rt#scoreboard_limits_and_invalid_stream
 9260/6.5/02,4203,SHOULD,partial,Discard invalid-stream payloads and advance the TSN scoreboard,library/sctp_delivery/src/lib.rt#receive,library/sctp_delivery/src/lib.rt#receive:accepted,library/sctp_delivery/src/tests.rt#scoreboard_limits_and_invalid_stream
 9260/6.5/03,4206,MAY,unmapped,,,,
@@ -948,7 +948,7 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/8.3/10,4935,SHOULD,unmapped,,,,
 9260/8.3/11,4940,SHOULD,partial,Queue an immediate HEARTBEAT ACK preserving the Info TLV and a trailing TLV,library/sctp_engine/src/input.rt#input,,library/sctp_engine/src/tests.rt#echo_is_exact_in_cookie_echoed_and_stops_after_shutdown
 9260/8.3/12,4946,SHOULD,partial,Consume an exact timely reply once and clear path errors while ignoring stale or mismatched replies,library/sctp_engine/src/policy.rt#accept_echo,library/sctp_engine/src/policy.rt#accept_echo:consumed,library/sctp_engine/src/tests.rt#only_a_fresh_path_bound_echo_confirms
-9260/8.3/13,4949,SHOULD,partial,Report recovery of a previously inactive UDP path to the caller,library/sctp_engine/src/heartbeat.rt#take_path_event,,tests/library/net/sctp_engine_udp.rt#multihomed_failover
+9260/8.3/13,4949,SHOULD,partial,Report primary availability after a heartbeat crosses the restored veth link,library/sctp_engine/src/heartbeat.rt#take_path_event,,tests/library/net/sctp_links/src/main.rt#main
 9260/8.3/14,4952,SHOULD,partial,Clear association errors when a valid heartbeat restores an idle primary,library/sctp_engine/src/heartbeat.rt#on_heartbeat_ack,,library/sctp_engine/src/tests.rt#idle_primary_fails_over_then_recovers_once
 9260/8.3/15,4955,SHOULD,partial,Use the elapsed time of a validated heartbeat to sample that path's RTT,library/sctp_engine/src/heartbeat.rt#on_heartbeat_ack,library/sctp_transport/src/lib.rt#ack_timing:sample,library/sctp_engine/src/tests.rt#only_a_fresh_path_bound_echo_confirms
 9260/8.3/16,4960,RECOMMENDED,partial,Bound idle heartbeat jitter within half of the path RTO,library/sctp_path/src/lib.rt#delay,library/sctp_path/specs/Lib.antt#jitter_bounds,library/sctp_path/src/tests.rt#jitter_rounds_inward_even_at_word_limits
@@ -970,7 +970,7 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/8.5/01,5047,MUST,unmapped,,,,
 9260/8.5/02,5052,MUST,partial,Validate inbound tag with modeled reflection exceptions,library/sctp_association/src/lib.rt#valid_tag,library/sctp_association/specs/Lib.antt#invalid_tag,library/sctp_association/src/tests.rt#tag_exceptions_and_event_origin
 9260/8.5/03,5055,MUST,partial,Invalid tag cannot change association state,library/sctp_engine/src/input.rt#input,library/sctp_association/specs/Lib.antt#invalid_tag,library/sctp_engine/src/tests.rt#invalid_input_is_inert
-9260/8.5/04,5056,MUST NOT,unmapped,,,,
+9260/8.5/04,5056,MUST NOT,partial,Reject UDP rebinding for a mismatched verification tag,library/sctp_engine/src/udp.rt#ingress,library/sctp_engine/src/mobility.rt#port_change:exact,tests/library/net/sctp_engine_udp.rt#port_rebinding
 9260/8.5.1/01,5062,MUST,unmapped,,,,
 9260/8.5.1/02,5065,SHOULD,unmapped,,,,
 9260/8.5.1/03,5066,MUST,unmapped,,,,
@@ -978,13 +978,13 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/8.5.1/05,5075,MUST,unmapped,,,,
 9260/8.5.1/06,5077,MUST,unmapped,,,,
 9260/8.5.1/07,5080,MUST,unmapped,,,,
-9260/8.5.1/08,5086,MUST,unmapped,,,,
-9260/8.5.1/09,5086,MUST NOT,unmapped,,,,
-9260/8.5.1/10,5087,SHOULD,unmapped,,,,
-9260/8.5.1/11,5088,MUST,unmapped,,,,
+9260/8.5.1/08,5086,MUST,partial,Model normal completion using the destination tag,library/sctp_engine/src/input.rt#on_close,library/sctp_lifecycle/src/lib.rt#session:shutdown,library/sctp_engine/src/tests.rt#live_session_agrees_through_loss_drain_and_reflection
+9260/8.5.1/09,5086,MUST NOT,partial,Clear the reflection bit when completing a live shutdown,library/sctp_engine/src/input.rt#on_close,,library/sctp_engine/src/tests.rt#live_session_agrees_through_loss_drain_and_reflection
+9260/8.5.1/10,5087,SHOULD,partial,Reuse the SHUTDOWN ACK tag after loss of the original COMPLETE,library/sctp_engine/src/input.rt#input,library/sctp_association/src/lib.rt#repeat_complete:unnamed,library/sctp_engine/src/tests.rt#live_session_agrees_through_loss_drain_and_reflection
+9260/8.5.1/11,5088,MUST,partial,Set the reflection bit on COMPLETE after a repeated SHUTDOWN ACK,library/sctp_engine/src/input.rt#input,library/sctp_lifecycle/src/lib.rt#session:shutdown,library/sctp_engine/src/tests.rt#live_session_agrees_through_loss_drain_and_reflection
 9260/8.5.1/12,5094,MUST,unmapped,,,,
 9260/8.5.1/13,5095,MUST,unmapped,,,,
-9260/8.5.1/14,5099,MUST,unmapped,,,,
+9260/8.5.1/14,5099,MUST,partial,Use the responder tag on COOKIE ECHO during ordinary establishment,library/sctp_engine/src/handshake.rt#on_init_ack,library/sctp_lifecycle/src/lib.rt#session:graceful,library/sctp_engine/src/tests.rt#live_session_agrees_through_loss_drain_and_reflection
 9260/8.5.1/15,5107,SHOULD,unmapped,,,,
 9260/9/01,5112,SHOULD,unmapped,,,,
 9260/9.1/01,5127,MUST,unmapped,,,,
@@ -996,7 +996,7 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/9.1/07,5140,MUST,unmapped,,,,
 9260/9.1/08,5141,SHOULD,unmapped,,,,
 9260/9.1/09,5144,SHOULD,unmapped,,,,
-9260/9.2/01,5162,SHOULD,unmapped,,,,
+9260/9.2/01,5162,SHOULD,partial,Enter SHUTDOWN-SENT after all retained DATA drains in a one-way transfer,library/sctp_engine/src/lib.rt#drive_close,library/sctp_engine/src/retained.rt#drain:empty,library/sctp_engine/src/tests.rt#live_session_agrees_through_loss_drain_and_reflection
 9260/9.2/02,5163,MUST,unmapped,,,,
 9260/9.2/03,5166,MUST,unmapped,,,,
 9260/9.2/04,5168,MAY,unmapped,,,,
@@ -1021,7 +1021,7 @@ id,line,keyword,status,scope,implementation,proof,test
 9260/9.2/23,5227,SHOULD,unmapped,,,,
 9260/9.2/24,5232,MUST,partial,Graceful closure requires a drained sender,library/sctp_association/src/lib.rt#closing,library/sctp_association/specs/Lib.antt#graceful_close,library/sctp_engine/src/tests.rt#fragmentation_wrap_and_draining_shutdown
 9260/9.2/25,5237,SHOULD,unmapped,,,,
-9260/9.2/26,5238,SHOULD,unmapped,,,,
+9260/9.2/26,5238,SHOULD,partial,Require the modeled shutdown sequence for both peers to finish closed,library/sctp_engine/src/input.rt#on_close,library/sctp_lifecycle/src/lib.rt#session:shutdown,library/sctp_engine/src/tests.rt#live_session_agrees_through_loss_drain_and_reflection
 9260/9.2/27,5242,SHOULD,partial,A closing sender with retained chunks enters pending state,library/sctp_engine/src/retained.rt#close,library/sctp_engine/src/retained.rt#close:pending,library/sctp_engine/src/tests.rt#fragmentation_wrap_and_draining_shutdown
 9260/9.2/28,5245,SHOULD,partial,Reject new records outside ESTABLISHED,library/sctp_engine/src/policy.rt#admissible,library/sctp_engine/src/policy.rt#admissible:established,library/sctp_engine/src/tests.rt#fragmentation_wrap_and_draining_shutdown
 9260/9.2/29,5252,SHOULD,unmapped,,,,

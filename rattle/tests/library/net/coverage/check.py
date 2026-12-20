@@ -21,6 +21,7 @@ FIELDS = "id line keyword status scope implementation proof test".split()
 # with --sources so an initial checkout also detects dropped requirements.
 INDEX_SHA256 = "7b42d89e3dd347c30e81b1328ab802db995943fad5f9013fa8c9aa4f026b8d84"
 LEVELS = ("unmapped", "partial", "covered")
+LINKS_FIXTURE = "tests/library/net/sctp_links/src/main.rt"
 
 
 def read_matrix(text):
@@ -49,7 +50,9 @@ def check_index(rows, sources=None):
 
 def check_ref(kind, ref, root):
     path, sep, symbol = ref.partition("#")
-    if not sep or not re.fullmatch(r"(?:library/sctp\w*/(?:src|specs)|tests/library/net)/\w+\.(?:rt|antt)", path):
+    links_test = kind == "test" and path == LINKS_FIXTURE and symbol == "main"
+    if not sep or not (links_test or re.fullmatch(
+            r"(?:library/sctp\w*/(?:src|specs)|tests/library/net)/\w+\.(?:rt|antt)", path)):
         raise ValueError(f"invalid {kind} path {ref}")
     file = root / "rattle" / path
     if not file.resolve().is_relative_to(root.resolve()):
@@ -64,10 +67,10 @@ def check_ref(kind, ref, root):
               and re.search(rf"^pub {name}\s*:", content, re.M)
               and re.search(rf"^{name}\b[^\n]*=", content, re.M))
     else:
-        fn = rf"^[ \t]*(?:pub(?:\(\w+\))? +)?fn {name}\s*\("
+        fn = rf"^[ \t]*(?:pub(?:\(\w+\))? +)?fn {name}(?:<'\w+>)?\s*\("
         if kind == "test":
-            # Most tests use #[test]. The UDP fixture is a standalone program.
-            if path == "tests/library/net/sctp_engine_udp.rt":
+            # Most tests use #[test]. The UDP and link fixtures are standalone programs.
+            if links_test or path == "tests/library/net/sctp_engine_udp.rt":
                 ok = re.search(fn, content, re.M)
                 if name != "main":
                     # Only accept fixture cases called directly by main.
