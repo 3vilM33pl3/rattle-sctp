@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Native SCTP socket options (RFC 6458). Association zero selects the stream's
+//! association or the defaults for future associations on a one-to-many socket.
+
+mod encoding;
+
+use super::{SctpListener, SctpSocket, SctpStream};
+use crate::io::{self, Error, ErrorKind};
+use crate::net::SocketAddr;
+use crate::os::fd::checked;
+use crate::os::linux;
+use crate::vec::Vec;
+
+/// Parameters for the next INIT exchange. Zero keeps Linux's default for a field.
+#[derive(Clone, Copy, Default)]
+pub struct SctpInitOptions {
+    pub num_ostreams: u16,
+    pub max_instreams: u16,
+    pub max_attempts: u16,
+    /// Maximum INIT retransmission timeout in milliseconds.
+    pub max_init_timeout: u16,
+}
+
+/// Outbound message defaults (RFC 6458 §8.1.31).
+#[derive(Clone, Copy, Default)]
+pub struct SctpSendInfo {
+    pub stream: u16,
+    pub flags: u16,
+    /// Host-order payload protocol identifier. The socket API transmits its bytes unchanged.
+    pub ppid: u32,
+    pub context: u32,
+    pub assoc_id: i32,
+}
+
+pub const SCTP_UNORDERED: u16 = 1;
+
+/// Retransmission timeout bounds in milliseconds.
+#[derive(Clone, Copy, Default)]
+pub struct SctpRtoInfo {
+    pub assoc_id: i32,
+    pub initial: u32,
+    pub max: u32,
+    pub min: u32,
+}
+
+/// Delayed acknowledgement timer in milliseconds and packet count.
+#[derive(Clone, Copy, Default)]
+pub struct SctpDelayedSackInfo {
+    pub assoc_id: i32,
+    pub delay: u32,
+    pub frequency: u32,
+}
+
+/// Partial reliability policy (RFCs 3758 and 7496).
+#[derive(Clone, Copy, Default)]
+pub struct SctpPrPolicy(pub u16);
+
+pub const SCTP_PR_NONE: SctpPrPolicy = SctpPrPolicy(0);
+pub const SCTP_PR_TTL: SctpPrPolicy = SctpPrPolicy(0x10);
+pub const SCTP_PR_RTX: SctpPrPolicy = SctpPrPolicy(0x20);
+pub const SCTP_PR_PRIORITY: SctpPrPolicy = SctpPrPolicy(0x30);
+
+#[derive(Clone, Copy, Default)]
+pub struct SctpPrInfo {
+    pub assoc_id: i32,
+    /// Lifetime in milliseconds, retransmission limit or priority, according to policy.
+    pub value: u32,
+    pub policy: SctpPrPolicy,
+}
+
+/// Notifications requested from Linux. Receiving data I/O metadata needs ancillary data.
+#[derive(Clone, Copy, Default)]
+pub struct SctpEventMask {
+    pub data_io: bool,
+    pub association: bool,
+    pub address: bool,
+    pub send_failure: bool,
+    pub peer_error: bool,
+    pub shutdown: bool,
+    pub partial_delivery: bool,
+    pub adaptation: bool,
+    pub authentication: bool,
+    pub sender_dry: bool,
+    pub stream_reset: bool,
+}
+
+/// RFC 4895 shared key. Its contents are deliberately omitted from debug output.
+#[derive(Drop)]
+pub struct SctpAuthKey {
+    pub assoc_id: i32,
+    pub key_id: u16,
+    pub secret: Vec<u8>,
+}
+
+/// Linux stream scheduler (RFC 8260).
+#[derive(Clone, Copy, Default)]
+pub struct SctpScheduler(pub u16);
+
+pub const SCTP_SCHEDULER_FCFS: SctpScheduler = SctpScheduler(0);
+pub const SCTP_SCHEDULER_PRIORITY: SctpScheduler = SctpScheduler(1);
+pub const SCTP_SCHEDULER_RR: SctpScheduler = SctpScheduler(2);
+pub const SCTP_SCHEDULER_FC: SctpScheduler = SctpScheduler(3);
+pub const SCTP_SCHEDULER_WFQ: SctpScheduler = SctpScheduler(4);
+
+pub const SCTP_STREAM_RESET_INCOMING: u16 = 1;
+pub const SCTP_STREAM_RESET_OUTGOING: u16 = 2;
+pub const SCTP_ENABLE_RESET_STREAM_REQ: u16 = 1;
+pub const SCTP_ENABLE_RESET_ASSOC_REQ: u16 = 2;
+pub const SCTP_ENABLE_CHANGE_ASSOC_REQ: u16 = 4;

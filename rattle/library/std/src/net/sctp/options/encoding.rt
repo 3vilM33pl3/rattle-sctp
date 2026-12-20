@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Linux UAPI layouts on little-endian targets. Keep the padding explicit so no
+//! implementation-dependent struct layout or uninitialised byte reaches the kernel.
+
+use super::{SctpDelayedSackInfo, SctpInitOptions, SctpPrInfo, SctpRtoInfo, SctpSendInfo};
+use crate::net::{SocketAddr, encoding};
+
+ghost { from Rattle.core.specs.Numbers.Int use unsigned };
+
+pub(super) fn init(opts: SctpInitOptions) -> [u8; 8]
+    ensures {
+        result ≡ specs.bits.little_endian 2 opts.num_ostreams ++ specs.bits.little_endian 2 opts.max_instreams
+              ++ specs.bits.little_endian 2 opts.max_attempts ++ specs.bits.little_endian 2 opts.max_init_timeout
+    }
+{
+    let [a, b] = opts.num_ostreams.to_le_bytes();
+    let [c, d] = opts.max_instreams.to_le_bytes();
+    let [e, f] = opts.max_attempts.to_le_bytes();
+    let [g, h] = opts.max_init_timeout.to_le_bytes();
+    [a, b, c, d, e, f, g, h]
+}
+
+pub(super) fn rto(info: SctpRtoInfo) -> [u8; 16]
+    ensures {
+        result ≡ specs.bits.little_endian 4 (unsigned 32 info.assoc_id) ++ specs.bits.little_endian 4 info.initial
+              ++ specs.bits.little_endian 4 info.max ++ specs.bits.little_endian 4 info.min
+    }
+{
+    let [a, b, c, d] = info.assoc_id.to_le_bytes();
+    let [e, f, g, h] = info.initial.to_le_bytes();
+    let [i, j, k, l] = info.max.to_le_bytes();
+    let [m, n, o, p] = info.min.to_le_bytes();
+    [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p]
+}
+
+pub(super) fn sack(info: SctpDelayedSackInfo) -> [u8; 12]
+    ensures {
+        result ≡ specs.bits.little_endian 4 (unsigned 32 info.assoc_id)
+              ++ specs.bits.little_endian 4 info.delay ++ specs.bits.little_endian 4 info.frequency
+    }
+{
+    let [a, b, c, d] = info.assoc_id.to_le_bytes();
+    let [e, f, g, h] = info.delay.to_le_bytes();
+    let [i, j, k, l] = info.frequency.to_le_bytes();
+    [a, b, c, d, e, f, g, h, i, j, k, l]
+}
+
+/// Linux passes the PPID through to the wire (RFC 6458 §5.3.4).
+pub(super) fn send(info: SctpSendInfo) -> [u8; 16]
+    ensures {
+        result ≡ specs.bits.little_endian 2 info.stream ++ specs.bits.little_endian 2 info.flags
+              ++ specs.bits.big_endian 4 info.ppid ++ specs.bits.little_endian 4 info.context
+              ++ specs.bits.little_endian 4 (unsigned 32 info.assoc_id)
+    }
+{
+    let [a, b] = info.stream.to_le_bytes();
+    let [c, d] = info.flags.to_le_bytes();
+    let [e, f, g, h] = info.ppid.to_be_bytes();
+    let [i, j, k, l] = info.context.to_le_bytes();
+    let [m, n, o, p] = info.assoc_id.to_le_bytes();
+    [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p]
+}
+
+pub(super) fn pr(info: SctpPrInfo) -> [u8; 12]
+    ensures {
+        result ≡ specs.bits.little_endian 4 (unsigned 32 info.assoc_id)
+              ++ specs.bits.little_endian 4 info.value ++ specs.bits.little_endian 2 info.policy.field-0 ++ [ 0, 0 ]
+    }
+{
+    let [a, b, c, d] = info.assoc_id.to_le_bytes();
+    let [e, f, g, h] = info.value.to_le_bytes();
+    let [i, j] = info.policy.0.to_le_bytes();
+    [a, b, c, d, e, f, g, h, i, j, 0, 0]
+}
+
+/// A Linux sctp_assoc_value with association zero.
+pub(super) fn value(number: u32) -> [u8; 8]
+    ensures { result ≡ [ 0, 0, 0, 0 ] ++ specs.bits.little_endian 4 number }
+{
+    let [a, b, c, d] = number.to_le_bytes();
+    [0, 0, 0, 0, a, b, c, d]
+}
+
+/// Shared by stream requests, scheduler parameters and authentication key headers.
+pub(super) fn pair(assoc_id: i32, first: u16, second: u16) -> [u8; 8]
+    ensures {
+        result ≡ specs.bits.little_endian 4 (unsigned 32 assoc_id)
+              ++ specs.bits.little_endian 2 first ++ specs.bits.little_endian 2 second
+    }
+{
+    let [a, b, c, d] = assoc_id.to_le_bytes();
+    let [e, f] = first.to_le_bytes();
+    let [g, h] = second.to_le_bytes();
+    [a, b, c, d, e, f, g, h]
+}
+
+pub(super) fn event(kind: u16, enabled: bool) -> [u8; 8]
+    ensures {
+        result ≡ [ 0, 0, 0, 0 ] ++ specs.bits.little_endian 2 kind ++ [ cond enabled 1 0, 0 ]
+    }
+{
+    let [a, b] = kind.to_le_bytes();
+    [0, 0, 0, 0, a, b, enabled as u8, 0]
+}
+
+/// The packed primary-address structures use four-byte alignment even on x86_64.
+pub(super) fn primary(address: SocketAddr) -> [u8; 132]
+    ensures { take 4 result ≡ [ 0, 0, 0, 0 ] }
+{
+    let mut bytes = [0; 132];
+    let raw = encoding::encode(address);
+    let data = raw.as_slice();
+    if data.len() <= 128 {
+        bytes[4..4 + data.len()].copy_from_slice(data);
+    }
+    bytes
+}
