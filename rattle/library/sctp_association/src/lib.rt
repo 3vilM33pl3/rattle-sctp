@@ -173,3 +173,58 @@ pub fn execute(events: &[(u8, bool)]) -> u8
     }
     state
 }
+
+/// The user-space engine holds this type rather than a mutable state number.
+/// Callers can submit local requests or tagged packet events. A local request
+/// cannot manufacture the network half of an establishment (RFC 9260 §5).
+#[derive(Drop)]
+pub struct Machine {
+    phase: u8,
+    ghost bounded: { phase ≤ 7 },
+}
+
+impl Machine {
+    #[total]
+    pub fn new() -> Self
+        ensures { result.phase ≡ 0 }
+    {
+        Self { phase: CLOSED }
+    }
+
+    #[total]
+    pub fn state(&self) -> u8
+        ensures { result ≡ self.now.phase }
+    {
+        self.phase
+    }
+
+    #[total]
+    pub fn local(&mut self, event: u8, busy: bool)
+        ensures exact {
+            self.new.phase ≡ cond (specs.local event)
+                (specs.step self.old.phase event busy) self.old.phase
+        }
+        ensures no_open { self.old.phase < 3 → self.new.phase < 3 }
+        ensures drain { busy ≡ true → self.old.phase ≡ 3 → event ≡ 6 → self.new.phase ≡ 4 }
+    {
+        if event == OPEN || event == CLOSE || event == DRAINED || event == GIVE_UP || event == ABORT {
+            self.phase = transition(self.phase, event, busy);
+        }
+    }
+
+    #[total]
+    pub fn network(&mut self, event: u8, busy: bool, tag: u32, local_tag: u32,
+                   peer_tag: u32, reflected: bool, authenticated: bool)
+        ensures exact {
+            self.new.phase ≡ cond (specs.accepts event tag local_tag peer_tag reflected authenticated)
+                (specs.step self.old.phase event busy) self.old.phase
+        }
+        ensures handshake {
+            self.old.phase < 3 → 3 ≤ self.new.phase →
+            ((event ≡ 4) × (authenticated ≡ true)) ⊎ ((event ≡ 5) × (self.old.phase ≡ 2))
+        }
+        ensures safety { busy ≡ true → 0 < self.old.phase → self.new.phase ≡ 0 → event ≡ 11 }
+    {
+        self.phase = receive(self.phase, event, busy, tag, local_tag, peer_tag, reflected, authenticated);
+    }
+}

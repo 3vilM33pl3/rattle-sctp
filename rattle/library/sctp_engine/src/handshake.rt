@@ -8,8 +8,8 @@ use sctp_control::{valid_offer, negotiate, accept_cookie};
 
 impl Endpoint {
     pub fn open(&mut self, now: u64) -> bool {
-        if self.terminal || self.phase != state::CLOSED { return false; }
-        self.phase = state::transition(self.phase, state::OPEN, false);
+        if self.terminal || self.state() != state::CLOSED { return false; }
+        self.control.local(state::OPEN, false);
         let request = Offer {
             tag: self.local_tag, initial: self.initial, window: self.rx.window(),
             outgoing: self.streams, incoming: self.streams, cookie: Vec::new(), extensions: PR | RESET,
@@ -30,7 +30,7 @@ impl Endpoint {
     }
 
     pub(super) fn on_init(&mut self, c: &[u8], path: u16, now: u64) {
-        if self.phase != state::CLOSED { return; }
+        if self.state() != state::CLOSED { return; }
         let Some(peer) = offer(c) else { return };
         let mut cookie = Vec::new();
         cookie.extend_from_slice(&now.to_be_bytes());
@@ -55,18 +55,17 @@ impl Endpoint {
     }
 
     pub(super) fn on_init_ack(&mut self, c: &[u8], tag: u32, path: u16, now: u64) {
-        if self.phase != state::COOKIE_WAIT { return; }
+        if self.state() != state::COOKIE_WAIT { return; }
         let Some(o) = offer(c) else { return };
         if o.outgoing > self.streams { return; }
-        let next = state::receive(self.phase, state::INIT_ACK, false, tag, self.local_tag, o.tag, false, false);
-        if next != state::COOKIE_ECHOED { return; }
+        self.control.network(state::INIT_ACK, false, tag, self.local_tag, o.tag, false, false);
+        if self.state() != state::COOKIE_ECHOED { return; }
         self.configure(&o, path);
-        self.phase = next;
         self.track(chunk(10, 0, &o.cookie), now);
     }
 
     pub(super) fn on_cookie(&mut self, b: &[u8], tag: u32, path: u16, now: u64) -> bool {
-        if b.len() != 72 || !(self.phase == state::CLOSED || self.established()) { return false; }
+        if b.len() != 72 || !(self.state() == state::CLOSED || self.established()) { return false; }
         let issued = ((word(b, 0) as u64) << 32) | word(b, 4) as u64;
         let valid = cookie::authentic(&self.key, &b[..40], &b[40..]);
         if !accept_cookie(valid, issued, now, 60000) || short(b,8) != self.local || short(b,10) != self.peer
@@ -76,15 +75,16 @@ impl Endpoint {
             incoming: short(b,34), extensions: word(b,36) as u8, cookie: Vec::new(),
         };
         if !valid_offer(o.tag, o.window, o.outgoing, o.incoming) { return false; }
-        let next = state::receive(self.phase, state::VALID_COOKIE_ECHO, self.busy(), tag,
+        let already_up = self.established();
+        let busy = self.busy();
+        self.control.network(state::VALID_COOKIE_ECHO, busy, tag,
                                   self.local_tag, o.tag, false, valid);
-        if next != state::ESTABLISHED { return false; }
-        if self.established() {
+        if !self.established() { return false; }
+        if already_up {
             // A repeated COOKIE ECHO must not rewind either sequence space.
             if o.tag != self.peer_tag { return false; }
         } else {
             self.configure(&o, path);
-            self.phase = next;
         }
         self.emit(path, self.peer_tag, &chunk(11, 0, &[]));
         true

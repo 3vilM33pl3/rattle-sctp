@@ -38,7 +38,7 @@ pub struct Endpoint {
     peer_tag: u32,
     initial: u32,
     key: [u8; 32],
-    phase: u8,
+    control: state::Machine,
     terminal: bool,
     failed: bool,
     extensions: u8,
@@ -84,7 +84,7 @@ impl Endpoint {
         for _ in 0..count { paths.push(Path::new()); }
         Self {
             local, peer, streams, local_tag: tag, peer_tag: 0, initial, key, paths,
-            phase: state::CLOSED, terminal: false, failed: false, extensions: 0,
+            control: state::Machine::new(), terminal: false, failed: false, extensions: 0,
             rx: Receiver::new(0, 0), outbound: Vec::new(), outbox: Vec::new(),
             path: 0, inactive: 0, rwnd: 0, cumulative: initial.wrapping_sub(1),
             record: None, flight: Vec::new(), sent_at: 0, due: 0, retries: 0,
@@ -93,8 +93,8 @@ impl Endpoint {
         }
     }
 
-    pub fn state(&self) -> u8 { self.phase }
-    pub fn established(&self) -> bool { self.phase == state::ESTABLISHED }
+    pub fn state(&self) -> u8 { self.control.state() }
+    pub fn established(&self) -> bool { self.state() == state::ESTABLISHED }
     pub fn finished(&self) -> bool { self.terminal }
     pub fn failed(&self) -> bool { self.failed }
     pub fn busy(&self) -> bool { self.record.is_some() || self.resetting.is_some() }
@@ -112,7 +112,7 @@ impl Endpoint {
         let prior = self.rx.window();
         let message = self.rx.pop();
         // RFC 9260 §6.2. Re-open credit even if no more DATA can arrive.
-        if message.is_some() && self.phase == state::ESTABLISHED && prior < 32768 {
+        if message.is_some() && self.state() == state::ESTABLISHED && prior < 32768 {
             self.reply_sack(self.path, None);
         }
         message
@@ -139,7 +139,11 @@ impl Endpoint {
     }
 
     fn finish(&mut self, failed: bool) {
-        self.phase = state::CLOSED;
+        if failed {
+            let busy = self.busy();
+            self.control.local(state::GIVE_UP, busy);
+        }
+        assert!(self.state() == state::CLOSED);
         self.terminal = true;
         self.failed = failed;
         self.flight.clear();
@@ -152,17 +156,18 @@ impl Endpoint {
     /// Initiate an orderly close. Already accepted records drain first.
     pub fn shutdown(&mut self, now: u64) -> bool {
         if !self.established() { return false; }
-        self.phase = state::transition(self.phase, state::CLOSE, self.busy());
+        let busy = self.busy();
+        self.control.local(state::CLOSE, busy);
         self.drive_close(now);
         true
     }
 
     fn drive_close(&mut self, now: u64) {
         if self.busy() { return; }
-        self.phase = state::transition(self.phase, state::DRAINED, false);
-        if self.phase == state::SHUTDOWN_SENT {
+        self.control.local(state::DRAINED, false);
+        if self.state() == state::SHUTDOWN_SENT {
             self.track(chunk(7, 0, &self.rx.cumulative().to_be_bytes()), now);
-        } else if self.phase == state::SHUTDOWN_ACK_SENT {
+        } else if self.state() == state::SHUTDOWN_ACK_SENT {
             self.track(chunk(8, 0, &[]), now);
         }
     }

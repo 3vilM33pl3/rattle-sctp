@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Conservative single-flight scheduler for classic DATA. Separating sent
 //! and acknowledged cursors keeps fragments immutable until the peer ACKs.
-use super::{Endpoint, transport, state, PMDCS, MAX_RECORD};
+use super::{Endpoint, transport, PMDCS, MAX_RECORD};
 use super::packet::{chunk, data, put16, put32, word};
 
 pub(super) struct Path {
@@ -160,7 +160,6 @@ impl Endpoint {
         let (count, exceeded) = transport::fail_count(self.retries, limit);
         self.retries = count;
         if exceeded {
-            self.phase = state::transition(self.phase, state::GIVE_UP, self.busy());
             self.finish(true);
             return;
         }

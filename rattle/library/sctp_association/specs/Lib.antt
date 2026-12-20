@@ -224,3 +224,7 @@ forward_range xs = rw (forward_agrees [] xs) (handshake_invariant (history [] xs
 
 pub forward_confirmed : (xs : Trace) → 3 ≤ run 0 xs → Handshake (history [] xs)
 forward_confirmed xs = rw (forward_agrees [] xs) (handshake_invariant (history [] xs)).confirmed
+
+-- RFC 9260 §10. Application requests and internal queue/timer events.
+abbrev pub local : ℕ → Bool
+local e = eqb e 1 || eqb e 6 || eqb e 7 || eqb e 13 || eqb e 11

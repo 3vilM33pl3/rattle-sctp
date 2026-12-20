@@ -95,3 +95,19 @@ fn chronological_history() {
     assert_eq!(execute(&history[..8]), SHUTDOWN_SENT);
     assert_eq!(execute(&history), CLOSED);
 }
+
+#[test]
+fn local_and_wire_events_cannot_impersonate_each_other() {
+    let mut m = Machine::new();
+    m.local(VALID_COOKIE_ECHO, false);
+    m.network(OPEN, false, 7, 7, 8, false, true);
+    assert_eq!(m.state(), CLOSED);
+    m.local(OPEN, false);
+    m.network(INIT_ACK, false, 7, 7, 8, false, false);
+    m.local(COOKIE_ACK, false);
+    assert_eq!(m.state(), COOKIE_ECHOED);
+    m.network(COOKIE_ACK, false, 7, 7, 8, false, false);
+    m.local(CLOSE, true);
+    m.network(SHUTDOWN_ACK, true, 7, 7, 8, false, false);
+    assert_eq!(m.state(), SHUTDOWN_PENDING);
+}
