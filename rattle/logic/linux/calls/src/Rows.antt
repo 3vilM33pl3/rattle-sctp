@@ -325,6 +325,60 @@ rows = [
       [ Model.int, Model.const 1, Model.const 20, Model.inSized 4, Model.int ],
   row "setsockopt_sndtimeo" Sysno.setsockopt 54 Model.zero
       [ Model.int, Model.const 1, Model.const 21, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_rtoinfo" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 0, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_initmsg" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 2, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_nodelay" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 3, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_autoclose" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 4, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_set_peer_primary_addr" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 5, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_primary_addr" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 6, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_event" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 127, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_maxseg" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 13, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_delayed_sack" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 16, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_fragment_interleave" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 18, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_max_burst" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 20, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_auth_chunk" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 21, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_auth_key" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 23, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_auth_active_key" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 24, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_auth_delete_key" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 25, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_recvrcvinfo" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 32, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_recvnxtinfo" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 33, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_default_sndinfo" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 34, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_bindx_add" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 100, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_bindx_remove" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 101, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_connectx_old" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 107, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_default_prinfo" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 114, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_enable_stream_reset" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 118, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_reset_streams" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 119, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_add_streams" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 121, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_stream_scheduler" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 123, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_stream_scheduler_value" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 124, Model.inSized 4, Model.int ],
   row "setsockopt_nodelay" Sysno.setsockopt 54 Model.zero
       [ Model.int, Model.const 6, Model.const 1, Model.inSized 4, Model.int ],
   row "setsockopt_sndbuf" Sysno.setsockopt 54 Model.zero

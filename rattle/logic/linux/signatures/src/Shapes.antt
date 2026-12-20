@@ -429,6 +429,87 @@ shapes = [
   ("setsockopt_sndtimeo",
       λ test.
         returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_rtoinfo",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_initmsg",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_nodelay",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_autoclose",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_set_peer_primary_addr",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_primary_addr",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_event",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_maxseg",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_delayed_sack",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_fragment_interleave",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_max_burst",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_auth_chunk",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_auth_key",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_auth_active_key",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_auth_delete_key",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_recvrcvinfo",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_recvnxtinfo",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_default_sndinfo",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_bindx_add",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_bindx_remove",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_connectx_old",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_default_prinfo",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_enable_stream_reset",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_reset_streams",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_add_streams",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_stream_scheduler",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_stream_scheduler_value",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
   ("setsockopt_nodelay",
       λ test.
         returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
