@@ -161,3 +161,27 @@ fn cookie_binds_the_peer_offer_and_fallback_keeps_base_association() {
         }
     }
 }
+
+#[test]
+fn asconf_without_auth_cannot_complete_a_handshake() {
+    use super::Endpoint;
+    // Replace the Supported Extensions TLV in an ordinary handshake
+    // with an ASCONF advertisement that omits the AUTH negotiation.
+    let mut a = Endpoint::seeded(5001,5002,2,1,11,90,[7;32]);
+    let mut b = Endpoint::seeded(5002,5001,2,1,22,91,[8;32]);
+    let mut naive = Endpoint::seeded(5001,5002,2,1,11,90,[6;32]);
+    let mut ordinary = Endpoint::seeded(5002,5001,2,1,22,91,[5;32]);
+    assert!(a.auth.configure(7,b"pair",[1;32]) && b.auth.configure(7,b"pair",[2;32]));
+    assert!(naive.open(0) && a.open(0));
+    let mut init = naive.take_packet().unwrap().bytes[12..].to_vec();
+    let end = init.len();
+    init[end-4] = 193;
+    b.input(&packet(5001,5002,0,&init),0,1);
+    assert!(b.take_packet().is_none());
+    ordinary.input(&a.take_packet().unwrap().bytes,0,1);
+    let mut reply = ordinary.take_packet().unwrap().bytes[12..].to_vec();
+    let end = reply.len();
+    reply[end-4] = 193;
+    a.input(&packet(5002,5001,11,&reply),0,2);
+    assert!(a.failed() && a.take_packet().is_none());
+}

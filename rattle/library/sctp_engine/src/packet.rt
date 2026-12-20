@@ -107,6 +107,7 @@ pub(super) struct Offer {
 pub(super) const PR: u8 = 1;
 pub(super) const RESET: u8 = 2;
 pub(super) const ADDIP: u8 = 4;
+pub(super) const UNSAFE_ADDIP: u8 = 8;
 
 pub(super) fn offer(c: &[u8]) -> Option<Offer> {
     if c.len() < 20 { return None; }
@@ -116,6 +117,7 @@ pub(super) fn offer(c: &[u8]) -> Option<Offer> {
     };
     if !sctp_control::valid_offer(o.tag, o.window, o.outgoing, o.incoming) { return None; }
     let mut params = super::auth::Params::new();
+    let mut advertised = false;
     let mut i = 20;
     while i < c.len() {
         if c.len()-i < 4 { return None; }
@@ -131,6 +133,7 @@ pub(super) fn offer(c: &[u8]) -> Option<Offer> {
             0xc000 => if size == 4 { o.extensions |= PR; },
             0x8002 | 0x8003 | 0x8004 => params.read(kind,v)?,
             0x8008 => {
+                advertised = advertised || v.contains(&193) || v.contains(&128);
                 if v.contains(&130) { o.extensions |= RESET; }
                 if v.contains(&193) && v.contains(&128) && v.contains(&15) { o.extensions |= ADDIP; }
             }
@@ -146,6 +149,9 @@ pub(super) fn offer(c: &[u8]) -> Option<Offer> {
     }
     if c[0] == 2 && o.cookie.is_empty() { return None; }
     o.auth = params.finish()?;
+    if advertised && (o.extensions & ADDIP == 0 || o.auth.is_empty()) {
+        o.extensions |= UNSAFE_ADDIP;
+    }
     Some(o)
 }
 

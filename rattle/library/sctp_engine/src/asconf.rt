@@ -360,3 +360,23 @@ impl UdpAssociation {
         Ok(())
     }
 }
+
+#[test]
+fn asconf_sequence_and_correlation() {
+    // RFC 5061 §§5.2–5.3. At rollover a cached response may be replayed,
+    // but an old request can never be applied as a new operation.
+    assert_eq!(mobility::request_action(true,0,0xffffffff,true),2);
+    assert_eq!(mobility::request_action(true,0,1,false),0);
+    assert_eq!(mobility::request_action(false,0,0,false),0);
+    assert_eq!(mobility::request_action(true,0,0,false),1);
+    assert_eq!(mobility::deletion(0,true),0xa0);
+    assert_eq!(mobility::deletion(1,true),0xa2);
+    assert_eq!(mobility::deletion(1,false),0);
+    let ip: IpAddr = "2001:db8::10".parse().unwrap();
+    let actual = request(99,ip,AddressChange::Delete,ip);
+    assert!(actual.len() == 56 && read_address(&actual[8..]) == Some((ip,20)));
+    let reply = response(99,&actual[28..],0xa2);
+    assert_eq!(ack_cause(&reply,99),Some(0xa2));
+    assert_eq!(ack_cause(&reply,98),None);
+    for n in 9..reply.len() { assert_eq!(ack_cause(&reply[..n],99),None); }
+}

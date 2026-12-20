@@ -3,7 +3,7 @@
 //! A dedicated endpoint key scopes cookies to the configured peer/path set.
 
 use super::{cookie, state, Endpoint, Receiver, PR, RESET};
-use super::packet::{ADDIP, Offer, offer, init, chunk, put16, put32, short, word};
+use super::packet::{ADDIP, UNSAFE_ADDIP, Offer, offer, init, chunk, put16, put32, short, word};
 use sctp_control::{valid_offer, negotiate, accept_cookie};
 
 impl Endpoint {
@@ -52,6 +52,10 @@ impl Endpoint {
     pub(super) fn on_init(&mut self, c: &[u8], path: u16, now: u64) {
         if self.state() != state::CLOSED { return; }
         let Some(mut peer) = offer(c) else { return };
+        // RFC 5061 §6. An endpoint implementing ADD-IP must never
+        // continue a handshake advertising ASCONF without usable AUTH.
+        if peer.extensions & UNSAFE_ADDIP != 0 && !self.auth.offer().is_empty() { return; }
+        peer.extensions &= !UNSAFE_ADDIP;
         if peer.extensions & ADDIP == 0 || !self.auth.compatible(&peer.auth) {
             peer.extensions &= !ADDIP;
             peer.auth.clear();
@@ -88,6 +92,10 @@ impl Endpoint {
     pub(super) fn on_init_ack(&mut self, c: &[u8], tag: u32, path: u16, now: u64) {
         if self.state() != state::COOKIE_WAIT { return; }
         let Some(o) = offer(c) else { return };
+        if o.extensions & UNSAFE_ADDIP != 0 && !self.auth.offer().is_empty() {
+            self.finish(true);
+            return;
+        }
         if o.outgoing > self.streams { return; }
         self.control.network(state::INIT_ACK, false, tag, self.local_tag, o.tag, false, false);
         if self.state() != state::COOKIE_ECHOED { return; }
