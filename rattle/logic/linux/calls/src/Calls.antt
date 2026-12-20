@@ -322,6 +322,7 @@ vetted = [
   ("setsockopt_sctp_add_streams", Sysno.setsockopt, any_arguments),
   ("setsockopt_sctp_stream_scheduler", Sysno.setsockopt, any_arguments),
   ("setsockopt_sctp_stream_scheduler_value", Sysno.setsockopt, any_arguments),
+  ("setsockopt_sctp_remote_udp_encaps_port", Sysno.setsockopt, any_arguments),
   ("setsockopt_nodelay", Sysno.setsockopt, any_arguments),
   -- These only tune a socket, or pick its groups.
   ("setsockopt_sndbuf", Sysno.setsockopt, any_arguments),
@@ -484,6 +485,7 @@ commands = [
   ("setsockopt_sctp_add_streams", [ 132, 121 ]),
   ("setsockopt_sctp_stream_scheduler", [ 132, 123 ]),
   ("setsockopt_sctp_stream_scheduler_value", [ 132, 124 ]),
+  ("setsockopt_sctp_remote_udp_encaps_port", [ 132, 132 ]),
   ("setsockopt_nodelay", [ Abi.SOL_TCP, 1 ]),
   ("setsockopt_sndbuf", [ Abi.SOL_SOCKET, 7 ]),
   ("setsockopt_rcvbuf", [ Abi.SOL_SOCKET, 8 ]),

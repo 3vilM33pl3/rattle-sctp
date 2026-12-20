@@ -257,6 +257,7 @@ pub const CALLS: &[(&str, u16, u8)] = &[
     ("setsockopt_sctp_add_streams", 54, 23),
     ("setsockopt_sctp_stream_scheduler", 54, 23),
     ("setsockopt_sctp_stream_scheduler_value", 54, 23),
+    ("setsockopt_sctp_remote_udp_encaps_port", 54, 23),
     ("setsockopt_nodelay", 54, 23),
     ("setsockopt_sndbuf", 54, 23),
     ("setsockopt_rcvbuf", 54, 23),

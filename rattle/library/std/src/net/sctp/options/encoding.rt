@@ -116,3 +116,17 @@ pub(super) fn primary(address: SocketAddr) -> [u8; 132]
     }
     bytes
 }
+
+/// RFC 6951 §§5.1–5.3. The outer UDP port is in network order, independent
+/// of the inner SCTP ports. Linux sctp_udpencaps has 8-byte alignment.
+pub(super) fn udp_port(ipv4: bool, port: u16) -> [u8; 144]
+    ensures family { take 2 (drop 8 result) ≡ [ cond ipv4 2 10, 0 ] }
+    ensures port_bytes { take 2 (drop 136 result) ≡ specs.bits.big_endian 2 port }
+{
+    let mut bytes = [0; 144];
+    bytes[8] = if ipv4 { 2 } else { 10 };
+    let [high, low] = port.to_be_bytes();
+    bytes[136] = high;
+    bytes[137] = low;
+    bytes
+}

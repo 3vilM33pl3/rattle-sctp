@@ -379,6 +379,8 @@ rows = [
       [ Model.int, Model.const 132, Model.const 123, Model.inSized 4, Model.int ],
   row "setsockopt_sctp_stream_scheduler_value" Sysno.setsockopt 54 Model.zero
       [ Model.int, Model.const 132, Model.const 124, Model.inSized 4, Model.int ],
+  row "setsockopt_sctp_remote_udp_encaps_port" Sysno.setsockopt 54 Model.zero
+      [ Model.int, Model.const 132, Model.const 132, Model.inSized 4, Model.int ],
   row "setsockopt_nodelay" Sysno.setsockopt 54 Model.zero
       [ Model.int, Model.const 6, Model.const 1, Model.inSized 4, Model.int ],
   row "setsockopt_sndbuf" Sysno.setsockopt 54 Model.zero

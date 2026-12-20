@@ -691,7 +691,7 @@ unfoldable pub sctpSetOptions : List Signature
 sctpSetOptions =
     List.map
       (λ option. locking setsockopt zero [ socketFd, const 132, const option, perhaps (inSized 4), int ])
-      [ 0, 2, 3, 4, 5, 6, 127, 13, 16, 18, 20, 21, 23, 24, 25, 32, 33, 34, 100, 101, 107, 114, 118, 119, 121, 123, 124 ]
+      [ 0, 2, 3, 4, 5, 6, 127, 13, 16, 18, 20, 21, 23, 24, 25, 32, 33, 34, 100, 101, 107, 114, 118, 119, 121, 123, 124, 132 ]
 
 unfoldable pub options : List Signature
 options =

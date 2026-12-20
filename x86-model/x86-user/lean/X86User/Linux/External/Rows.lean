@@ -485,7 +485,7 @@ def socketOptions : List (Nat × List Param) := [
 -- Linux SCTP options with a single input buffer (RFC 6458 §§8–9).
 -- No pointer-bearing CONNECTX3 or descriptor-returning PEELOFF.
 def sctpSetOptions : List Signature :=
-  [0, 2, 3, 4, 5, 6, 127, 13, 16, 18, 20, 21, 23, 24, 25, 32, 33, 34, 100, 101, 107, 114, 118, 119, 121, 123, 124].map fun option =>
+  [0, 2, 3, 4, 5, 6, 127, 13, 16, 18, 20, 21, 23, 24, 25, 32, 33, 34, 100, 101, 107, 114, 118, 119, 121, 123, 124, 132].map fun option =>
     locking .setsockopt zero [socketFd, const 132, const option, perhaps (inSized 4), int]
 
 def options : List Signature := socketOptions.flatMap fun x => x.2.flatMap fun option => [

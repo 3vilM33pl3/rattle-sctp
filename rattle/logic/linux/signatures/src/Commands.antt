@@ -84,6 +84,7 @@ commands = [
   ("setsockopt_sctp_add_streams", (1, [ 132, 121 ])),
   ("setsockopt_sctp_stream_scheduler", (1, [ 132, 123 ])),
   ("setsockopt_sctp_stream_scheduler_value", (1, [ 132, 124 ])),
+  ("setsockopt_sctp_remote_udp_encaps_port", (1, [ 132, 132 ])),
   ("setsockopt_nodelay", (1, [ 6, 1 ])),
   ("setsockopt_sndbuf", (1, [ 1, 7 ])),
   ("setsockopt_rcvbuf", (1, [ 1, 8 ])),

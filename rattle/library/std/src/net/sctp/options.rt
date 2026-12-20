@@ -252,6 +252,17 @@ macro_rules! endpoint_options {
                 done(linux::setsockopt_sctp_maxseg(self.0.0.descriptor, SCTP, 13, Some(&encoding::value(value)), 8))
             }
 
+            /// Set the default UDP destination port for future associations (RFC 6951).
+            /// Call before connecting. Zero disables encapsulation. The local UDP
+            /// listener must already be configured in the Linux network namespace.
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            pub fn set_remote_udp_encaps_port(&self, port: u16) -> io::Result<()> {
+                let value = encoding::udp_port(self.local_addr()?.is_ipv4(), port);
+                done(linux::setsockopt_sctp_remote_udp_encaps_port(self.0.0.descriptor, SCTP, 132, Some(&value), 144))
+            }
+
             /// Add local addresses in a single bindx operation (RFC 6458 §9.1).
             #[partial]
             #[never_panics]

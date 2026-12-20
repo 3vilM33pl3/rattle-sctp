@@ -43,3 +43,18 @@ may_lack_a_command row = any is_constant row.params && eqb (length (command_of r
 -- If this fails, the model picks a new call's row by a number, so see `command_place`.
 no_call_is_missed : map (λ (row : Row). row.name) (those may_lack_a_command rows) ≡ [ "landlock_create_ruleset", "prlimit64" ]
 no_call_is_missed = refl
+
+-- RFC 6458 §8.1.5 and RFC 6951 §5.3. Match both the level and the
+-- option number. Reusing TCP_NODELAY, a wrong level or a sibling
+-- SCTP option must not select the same call.
+sctp_option_dispatch :
+    map (may_take ("setsockopt_sctp_nodelay", Sysno.setsockopt))
+        [ [ 3, 132, 3 ], [ 3, 6, 1 ], [ 3, 6, 3 ], [ 3, 132, 2 ] ]
+    ≡ [ true, false, false, false ]
+sctp_option_dispatch = refl
+
+sctp_udp_port_dispatch :
+    map (may_take ("setsockopt_sctp_remote_udp_encaps_port", Sysno.setsockopt))
+        [ [ 3, 132, 132 ], [ 3, 17, 132 ], [ 3, 132, 111 ] ]
+    ≡ [ true, false, false ]
+sctp_udp_port_dispatch = refl

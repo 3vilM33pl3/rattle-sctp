@@ -510,6 +510,9 @@ shapes = [
   ("setsockopt_sctp_stream_scheduler_value",
       λ test.
         returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
+  ("setsockopt_sctp_remote_udp_encaps_port",
+      λ test.
+        returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
   ("setsockopt_nodelay",
       λ test.
         returns_number [ takes_u32, takes_u32, takes_u32, sends_items (next_u32 1) ] test (some 1)),
