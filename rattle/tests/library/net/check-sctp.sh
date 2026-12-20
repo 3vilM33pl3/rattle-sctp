@@ -50,11 +50,12 @@ if ! command -v bazel >/dev/null; then
     export PATH="$PWD/build/bin:$PATH"
 fi
 
-# These check the wire model and Linux request rules independently of Bazel.
+# Check the normative inventory and re-elaborate each model without a proof cache.
+python3 tests/library/net/coverage/check.py
 antt=$PWD/build/cargo/release/antt
-crates=(sctp sctp_association sctp_control sctp_delivery sctp_transport)
-build_targets=(//library/std //library/sctp_engine)
-test_targets=(//library/sctp_engine:sctp_engine_test //tests/library/net:sctp_engine_udp_test)
+crates=(sctp sctp_association sctp_control sctp_delivery sctp_transport sctp_window sctp_exchange sctp_engine)
+build_targets=(//library/std)
+test_targets=(//tests/library/net:sctp_engine_udp_test)
 for crate in "${crates[@]}"; do
     (cd "library/$crate" && "$antt" check --no-cache specs)
     build_targets+=("//library/$crate")

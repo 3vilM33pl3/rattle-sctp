@@ -1,0 +1,14 @@
+{
+  "name": "sctp_engine",
+  "src": "specs",
+  "mounts": {
+    "std": "../../../antt/lib",
+    "native": "../../../antt/lib/native",
+    "Rattle.sctp_delivery.specs": "../sctp_delivery",
+    "Rattle.sctp_transport.specs": "../sctp_transport",
+    "Rattle.sctp_exchange.specs": "../sctp_exchange"
+  },
+  "native-extensions": [
+    "nat"
+  ]
+}
