@@ -260,3 +260,17 @@ fn reopened_window_does_not_make_retransmitted_probe_an_rtt_sample() {
     deliver(&mut b,&mut a,2012);
     assert!(!a.busy() && a.paths[0].rto == 1000);
 }
+
+#[test]
+fn retained_data_survives_wrap_and_rejected_ack() {
+    let mut q = super::retained::Retained::new(0xfffffffe);
+    let first = data(0xffffffff,0,0,7,2,b"hi");
+    let last = data(0,0,0,7,1,b"!");
+    assert!(!q.stage(last.clone()) && !q.stage(vec![0;4]));
+    assert!(q.stage(first.clone()) && q.stage(last.clone()));
+    assert!(q.busy(false,false) && !q.retire(1) && !q.retire(0xfffffffd));
+    assert!(q.replay(0).unwrap() == first.as_slice() && q.next() == 1);
+    assert!(q.retire(0xffffffff) && q.len() == 1);
+    assert!(q.replay(0).unwrap() == last.as_slice() && q.next() == 1);
+    assert!(q.retire(0) && q.cumulative() == 0 && !q.busy(false,false));
+}

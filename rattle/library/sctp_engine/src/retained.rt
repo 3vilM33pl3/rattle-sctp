@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+#![dialect(Rattle)]
+// RFC 9260 §§6.2.1, 6.3 and 7.2.4. Gap reports are revocable. The only
+// operation that releases retained DATA is cumulative acknowledgement.
+// Timer, path and missing-report bookkeeping has no mutable access to bytes.
+ghost { from native.List use get_elem? as at };
+ghost { from Rattle.sctp.specs use be32, has_data, distance };
+
+#[derive(Drop)]
+pub(super) struct Retained {
+    through: u32,
+    frames: Vec<Vec<u8>>,
+    ghost bounded: { length frames ≤ 64 },
+}
+
+impl Retained {
+    #[total]
+    pub(super) fn new(through: u32) -> Self
+        ensures { (result.through ≡ through) × (result.frames ≡ []) }
+    {
+        Self { through, frames: Vec::new() }
+    }
+
+    #[total]
+    pub(super) fn cumulative(&self) -> u32
+        ensures { result ≡ self.now.through }
+    {
+        self.through
+    }
+
+    #[total]
+    pub(super) fn len(&self) -> usize
+        ensures { result ≡ length self.now.frames }
+    {
+        self.frames.len()
+    }
+
+    #[total]
+    pub(super) fn next(&self) -> u32
+        ensures { result ≡ (self.now.through + length self.now.frames + 1) % 2 ^ 32 }
+    {
+        self.through.wrapping_add(self.frames.len() as u32 + 1)
+    }
+
+    #[total]
+    pub(super) fn stage(&mut self, frame: Vec<u8>) -> bool
+        ensures invalid { result ≡ false → self.new ≡ self.old }
+        ensures accepted {
+            result ≡ true →
+                (self.new.through ≡ self.old.through)
+                × (self.new.frames ≡ self.old.frames ++ [ frame ])
+                × (has_data frame ≡ true)
+                × (be32 frame 4 ≡ (self.old.through + length self.old.frames + 1) % 2 ^ 32)
+        }
+    {
+        if self.frames.len() == 64 { return false; }
+        let Some(d) = sctp::parse_data(&frame) else { return false };
+        if d.tsn != self.next() || d.extent != frame.len() { return false; }
+        self.frames.push(frame);
+        true
+    }
+
+    /// Both original emission and all retransmissions read this same slot.
+    #[total]
+    pub(super) fn replay(&self, index: usize) -> Option<&[u8]>
+        ensures exact { (bytes : _) → result ≡ Some bytes → at self.now.frames index ≡ Some bytes.now }
+        ensures available { index < length self.now.frames → result ≢ None }
+    {
+        if index >= self.frames.len() { return None; }
+        Some(self.frames[index].as_slice())
+    }
+
+    #[total]
+    pub(super) fn retire(&mut self, ack: u32) -> bool
+        ensures valid { result ≡ leb (distance self.old.through ack) (length self.old.frames) }
+        ensures rejected { result ≡ false → self.new ≡ self.old }
+        ensures accepted {
+            result ≡ true → (self.new.through ≡ ack)
+                × (self.new.frames ≡ drop (distance self.old.through ack) self.old.frames)
+                × (length self.old.frames ≡ distance self.old.through ack + length self.new.frames)
+        }
+    {
+        let count = ack.wrapping_sub(self.through) as usize;
+        if count > self.frames.len() { return false; }
+        self.frames = self.frames.split_off(count);
+        self.through = ack;
+        true
+    }
+
+    /// RFC 9260 §9.2. Gaps never make the association eligible to close.
+    #[total]
+    pub(super) fn busy(&self, queued: bool, reset: bool) -> bool
+        ensures { result ≡ (queued || reset || ltb 0 (length self.now.frames)) }
+        ensures drained { result ≡ false → (queued ≡ false) × (reset ≡ false) × (length self.now.frames ≡ 0) }
+    {
+        queued || reset || !self.frames.is_empty()
+    }
+}
+
+impl Retained {
+    /// RFC 9260 §9.2. The state machine consumes the real retention queue.
+    /// Even an incorrect empty application queue hint cannot bypass drain.
+    #[total]
+    pub(super) fn close(&self, machine: &mut sctp_association::Machine, queued: bool, reset: bool)
+        ensures pending {
+            machine.old.phase ≡ 3 → 0 < length self.now.frames → machine.new.phase ≡ 4
+        }
+        ensures waiting {
+            machine.old.phase ≡ 3 → queued ≡ true → machine.new.phase ≡ 4
+        }
+    {
+        machine.local(sctp_association::CLOSE, self.busy(queued, reset));
+    }
+}

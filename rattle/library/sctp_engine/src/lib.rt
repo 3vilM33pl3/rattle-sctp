@@ -9,6 +9,7 @@ mod sender;
 mod input;
 mod reconfig;
 mod policy;
+mod retained;
 
 use std::fs::File;
 use std::io::{self, Error, ErrorKind, Read};
