@@ -1,0 +1,19 @@
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from native.Bool use leb, ltb
+from std.Bool use Bool, ◌&&◌
+
+-- RFC 9260 §1.6, following RFC 1982 §3.2. A distance of exactly half
+-- the serial space leaves the two serial numbers incomparable.
+abbrev pub distance : ℕ → ℕ → ℕ
+distance a b = (b + 2 ^ 32 - a) % 2 ^ 32
+
+abbrev pub before : ℕ → ℕ → Bool
+before a b = ltb 0 (distance a b) && ltb (distance a b) (2 ^ 31)
+
+-- RFC 9260 §3.2. Only the bytes through the end of the value count
+-- towards the declared length. Padding belongs to the wire extent.
+abbrev pub padded : ℕ → ℕ
+padded n = (n + 3) / 4 * 4
+
+abbrev pub fits : ℕ → ℕ → Bool
+fits n available = leb 4 n && leb (padded n) available

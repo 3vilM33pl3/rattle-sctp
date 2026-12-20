@@ -1,0 +1,44 @@
+//! SCTP wire primitives from RFC 9260. All byte slices start at the
+//! specified header. Association state and verification tags are the
+//! caller's responsibility.
+
+#[cfg(test)]
+mod tests;
+
+/// RFC 9260 §1.6. The successor of 0xffffffff is zero.
+#[total]
+pub fn next_tsn(tsn: u32) -> u32
+    ensures { result ≡ (tsn + 1) % 2 ^ 32 }
+{
+    tsn.wrapping_add(1)
+}
+
+/// Strict serial comparison (RFC 9260 §1.6 and RFC 1982 §3.2).
+/// Neither direction is true for equal or antipodal TSNs.
+#[total]
+pub fn tsn_before(a: u32, b: u32) -> bool
+    ensures { result ≡ specs.before a b }
+{
+    let delta = b.wrapping_sub(a);
+    delta > 0 && delta < 0x80000000
+}
+
+/// RFC 9260 §3.2. A maximal chunk needs 65,536 bytes on the wire.
+#[total]
+pub fn padded_length(declared: u16) -> usize
+    ensures extent { result ≡ specs.padded declared }
+    ensures padding { (declared ≤ result) × (result ≤ declared + 3) }
+    ensures aligned { result % 4 ≡ 0 }
+{
+    (declared as usize + 3) / 4 * 4
+}
+
+/// Actions for an unrecognized chunk, RFC 9260 §3.2, Table 2.
+/// The high bit permits skipping, and the next bit requests an ERROR.
+#[total]
+pub fn unknown_chunk_action(kind: u8) -> (bool, bool)
+    ensures skip { result.0 ≡ leb 128 kind }
+    ensures report { result.1 ≡ leb 64 (kind % 128) }
+{
+    (kind >= 128, kind % 128 >= 64)
+}
