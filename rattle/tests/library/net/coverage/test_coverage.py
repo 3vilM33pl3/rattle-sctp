@@ -48,6 +48,21 @@ class Coverage(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 check.check_evidence({"mutant": {**r, **change}})
 
+    def test_udp_case_must_run_from_main(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture = "tests/library/net/sctp_engine_udp.rt"
+            source = root / "rattle" / fixture
+            source.parent.mkdir(parents=True)
+            source.write_text("fn recovery(mixed: bool) {}\nfn idle() {}\n"
+                              "fn main() {\n    // idle();\n    recovery(true);\n}\n"
+                              "fn unused() {\n    idle();\n}\n")
+            check.check_ref("test", fixture + "#main", root)
+            check.check_ref("test", fixture + "#recovery", root)
+            for name in ("idle", "missing"):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "unresolved"):
+                    check.check_ref("test", fixture + "#" + name, root)
+
     def test_lost_symbols_and_wrong_evidence_kinds(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

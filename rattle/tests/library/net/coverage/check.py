@@ -67,8 +67,12 @@ def check_ref(kind, ref, root):
         fn = rf"^[ \t]*(?:pub(?:\(\w+\))? +)?fn {name}\s*\("
         if kind == "test":
             # Most tests use #[test]. The UDP fixture is a standalone program.
-            if path == "tests/library/net/sctp_engine_udp.rt" and name == "main":
+            if path == "tests/library/net/sctp_engine_udp.rt":
                 ok = re.search(fn, content, re.M)
+                if name != "main":
+                    # Only accept fixture cases called directly by main.
+                    main = re.search(r"^fn main\(\)[^{]*\{(.*?)^\}", content, re.M | re.S)
+                    ok = ok and main and re.search(rf"^[ \t]+{name}\(", main[1], re.M)
             else:
                 ok = re.search(r"^[ \t]*#\[test\]\s*" + fn, content, re.M)
         elif kind == "proof":
