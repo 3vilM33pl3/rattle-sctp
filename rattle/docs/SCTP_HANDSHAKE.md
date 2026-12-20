@@ -1,6 +1,6 @@
 # How a proof works, from the SCTP handshake to the code
 
-**Could an early COOKIE ACK convince the opener that it is connected?** Imagine opening a connection, sending the first packet and immediately receiving the last reply. Even if the reply carries the right identifying number, the opener must still wait for the missing step. We can follow that one decision all the way from [RFC 9260 §5.1, step E](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-2.5.1) to an executable function and a proof that covers arbitrary finite histories.
+**Could an early COOKIE ACK convince the opener that it is connected?** Imagine opening a connection, sending the first packet and immediately receiving the last reply. Even if the reply carries the right identifying number, this implementation keeps waiting. [RFC 9260 §5.2.5](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.2.5-1) recommends silently discarding that early reply. [§5.1, step E](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-2.5.1) says when to accept it. We can follow that decision from the written rule to an executable function and a proof that covers arbitrary finite histories.
 
 An RFC is a written standard. A person still has to decide which sentence to model, translate it into a precise rule and review whether the rule captures the intent. Rattle checks that a function keeps its written promises, called **contracts**. AnTT, the proof assistant, also lets us prove consequences of the rules, such as which events must have happened earlier. A test can then send real packet bytes through the surrounding code. Each step answers a different question.
 
@@ -25,7 +25,7 @@ Read the diagram downwards. The cookie is a small package of setup information m
 | [A. Start](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-2.1.1) | A's application asks to connect. A enters COOKIE-WAIT and sends INIT. | [`open`](../library/sctp_engine/src/handshake.rt#L25-L35) submits the local OPEN event. [`track`](../library/sctp_engine/src/lib.rt#L165-L179) saves the chunk for retry. |
 | [B. Return a cookie](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-2.2.2) and [retain no new association state](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-2.2.3) | Z replies with INIT ACK and stays CLOSED. | [`on_init`](../library/sctp_engine/src/handshake.rt#L52-L90) builds the cookie from the offer and endpoint settings, adds an authentication code and queues the reply. |
 | [C. Echo the cookie](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-2.3.1) | A accepts INIT ACK in COOKIE-WAIT, enters COOKIE-ECHOED and sends COOKIE ECHO. | [`on_init_ack`](../library/sctp_engine/src/handshake.rt#L92-L106) submits INIT_ACK and tracks the returned cookie. |
-| [D. Accept the echo](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-2.4.1) | Z validates the cookie, enters ESTABLISHED and returns COOKIE ACK. | [`on_cookie`](../library/sctp_engine/src/handshake.rt#L108-L137) checks the fields and submits VALID_COOKIE_ECHO. |
+| [D. Accept the echo](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-2.4.1) | Z validates the cookie, enters ESTABLISHED and returns COOKIE ACK. | [`on_cookie`](../library/sctp_engine/src/handshake.rt#L108-L150) checks the fields and submits VALID_COOKIE_ECHO. |
 | [E. Finish](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1-2.5.1) | A receives COOKIE ACK in COOKIE-ECHOED and enters ESTABLISHED. | [`input`](../library/sctp_engine/src/input.rt#L59-L68) passes the event to the state machine and clears the pending retry. |
 
 ## Zoom in on that last reply
@@ -73,6 +73,14 @@ At the third event the reply is too early. By the sixth we can point to position
 
 The theorem [`handshake_invariant`](../library/sctp_association/specs/Lib.antt#L129-L157) covers **every finite trace starting at CLOSED**. An invariant is a statement that stays true after each step. Here it bundles four promises. The state stays in the range 0–7. WAIT requires an earlier OPEN. ECHOED requires OPEN followed by INIT ACK. ESTABLISHED and the four shutdown states require a handshake witness.
 
+Here is the [fourth promise](../library/sctp_association/specs/Lib.antt#L133) in the proof's own notation.
+
+```text
+confirmed : 3 ≤ replay xs → Handshake xs
+```
+
+Read `xs` as “the history”, `replay xs` as “the final state”, and the arrow as “if the left side holds, the right side must follow”. In [`Handshake`](../library/sctp_association/specs/Lib.antt#L120-L123), `⊎` offers alternatives and `×` requires both pieces of evidence. A valid proof has to supply the evidence for whichever alternative it chooses.
+
 How can a finite proof cover histories of any length? It uses **induction**.
 
 1. **Start with no events.** The state is CLOSED, code 0. It is in range. The other promises only ask for evidence in later states, so none is owed yet.
@@ -92,12 +100,22 @@ The live endpoint uses `Machine` one event at a time. `execute` is a separate wa
 
 ## Who checks the cookie?
 
-Follow [RFC 9260 §5.1.5](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1.5) down the responder's path.
+Z treats a damaged cookie differently from one that was genuine but arrived late. Follow [RFC 9260 §5.1.5](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1.5) through [`on_cookie`](../library/sctp_engine/src/handshake.rt#L108-L150).
 
-* [Steps 1–2](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1.5-2.1.1) require checking a message authentication code (MAC), a value computed with Z's secret key. [`on_cookie`](../library/sctp_engine/src/handshake.rt#L108-L125) passes the result of [`cookie::authentic`](../library/sctp_engine/src/cookie.rt#L82) into [`accept_cookie`](../library/sctp_control/src/lib.rt#L25-L31). [`no_forged_cookie`](../library/sctp_control/specs/Lib.antt#L23-L24) proves that a **false** authentication result always causes rejection. The correctness of the authentication result is an assumption.
-* [Step 3](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1.5-2.3.1) checks ports and the verification tag. The engine compares the header and cookie fields with its configuration. The separate [`invalid_tag` theorem](../library/sctp_association/specs/Lib.antt#L72-L74) shows that a failed tag check blocks the network event.
-* [Step 4](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1.5-2.4.1) checks age. [`fresh_cookie`](../library/sctp_control/specs/Lib.antt#L26-L28) proves that acceptance implies successful authentication and `issued ≤ now ≤ issued + life`. For a cookie created at 2 ms and the engine's 60,000 ms lifetime, 60,002 passes the time check and 60,003 fails. The RFC also requires a Stale Cookie ERROR. The [packet test](../library/sctp_engine/src/tests.rt#L36-L50) currently expects silent rejection of the expired cookie. The age proof covers only the decision to reject.
-* [Steps 5–6](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1.5-2.5.1) establish the association and acknowledge the echo. The [`Machine::network` handshake contract](../library/sctp_association/src/lib.rt#L222-L225) requires a positive authentication flag on the event-4 route. Sending the reply is a separate [engine action](../library/sctp_engine/src/handshake.rt#L131-L136).
+* [Steps 1–2](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1.5-2.1.1) require checking a message authentication code (MAC), a value computed with Z's secret key. [`cookie::authentic`](../library/sctp_engine/src/cookie.rt#L82) supplies a yes/no result. [`no_forged_cookie`](../library/sctp_control/specs/Lib.antt#L23-L24) proves that a **false** verdict always fails the [acceptance check](../library/sctp_control/src/lib.rt#L25-L31). The correctness of the verdict is an assumption.
+* [Step 3](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1.5-2.3.1) checks both ports and the verification tag. [`cookie_binding`](../library/sctp_engine/src/mobility.rt#L82-L106) compares the fields protected by the MAC with the local and peer ports, the packet tag and Z's initial data sequence number. It also checks that the recorded [INIT ACK path](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.4-2.2.1) is in range. The separate [`invalid_tag` theorem](../library/sctp_association/specs/Lib.antt#L72-L74) shows that a failed tag check blocks the network event.
+* [Step 4](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1.5-2.4.1) checks age. [`fresh_cookie`](../library/sctp_control/specs/Lib.antt#L26-L28) proves that acceptance implies successful authentication and `issued ≤ now ≤ issued + life`. The engine uses 60,000 milliseconds.
+* [Steps 5–6](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.1.5-2.5.1) establish the association and acknowledge the echo. After checking the offer, Z submits event 4. The [`Machine::network` handshake contract](../library/sctp_association/src/lib.rt#L222-L225) requires a positive authentication flag on this route. Sending the reply is a separate [engine action](../library/sctp_engine/src/handshake.rt#L144-L149).
+
+Consider a cookie issued at 2 ms. The [contract on the decision](../library/sctp_engine/src/mobility.rt#L85-L100) has three possible outcomes.
+
+| Input | Result | Meaning for a responder still in CLOSED |
+|---|---|---|
+| Damaged cookie, mismatched fields, invalid path index or future issue time | 0 | Drop it silently, even if the apparent age suggests expiry. |
+| Valid binding at 60,002 ms | 1 | Exactly 60,000 ms old. Continue with the remaining setup checks. |
+| Same binding at 60,003 ms | 2 | One millisecond too late. Reject it and, if the output queue has room, queue a Stale Cookie ERROR. |
+
+The proof classifies those inputs. To see what happens to actual packet bytes, follow [`expired_cookie_reports_only_after_binding`](../library/sctp_engine/src/tests.rt#L870-L896). It sends the late echo on path 1 with DATA attached. Z discards the DATA and [queues an ERROR on the authenticated original path 0](../library/sctp_engine/src/handshake.rt#L118-L126). The test checks the complete reply, including cause 3, its eight-byte length and a [zero staleness estimate](https://www.rfc-editor.org/rfc/rfc9260.html#section-3.3.10.3-3.2.2). Back at A, [the handler](../library/sctp_engine/src/input.rt#L83-L89) recognises this single complete error cause during COOKIE-ECHOED and ends setup, following [§5.2.6, option 2](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.2.6-5.2.1). An established endpoint ignores the same error.
 
 For a second way to follow these links, find `9260/5.1.5/03`, `/05` and `/06` in the [coverage matrix](../tests/library/net/coverage/requirements.csv). The suffix counts occurrences of requirement keywords within the section. It differs from the RFC's step number. Read the scope column to see how much of each sentence has evidence.
 
