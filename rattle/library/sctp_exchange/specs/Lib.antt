@@ -1,14 +1,14 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- RFC 9260 §§1.6, 6.1, 6.2 and 6.7. The lifted counters count chunks
 -- from the initial TSN. Wire values wrap independently of these counters.
-from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌^◌
-from Rattle.sctp_delivery.specs use distance, lift_distance, credit, credit_exact, covered, count, assemble, fragments, reconstruct
-from native.Bits use test_bit, zero-test_bit
+from Prim.Native.Nat use ℕ, min, max, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
+from Rattle.sctp_delivery.specs use distance, lift_distance, slot, drain, mark, next_missing, credit, credit_exact, covered, count, assemble, fragments, reconstruct
+from native.Bits use test_bit, zero-test_bit, bit_or-lt-two-pow, two-pow-lt-two-pow
 from native.Bool use eqb, leb, ltb
 from native.List use length, take, drop, take-add, take-length
-from std.Bool use Bool, cond, true, false, not, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, true, false, ◌&&◌
 from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use refl, ◌≡◌
 
 abbrev pub window : ℕ → ℕ → ℕ → Bool
 window base tsn width = leb width 64 && ltb (distance base tsn) width
@@ -33,3 +33,274 @@ discharge_lift base i next lo hi earlier later =
     let d : distance (wire base) (wire (next + 4294967295))
           ≡ (next + 4294967295 - base) % 2 ^ 32 = omega in
     grind (lift_distance base i lo omega)
+
+-- RFC 9260 §§6.1–6.3. State contains the sender's cumulative prefix
+-- length, the receiver's contiguous prefix length and its gap bitmap.
+-- An event addresses an immutable fragment by its lifted index. DATA
+-- and SACK can be lost independently. The last field bounds the arriving
+-- ACK to a prefix of the receiver history, including stale ACKs. Use
+-- 0 for a dropped ACK, n for a fresh one. A peer cannot forge receipt.
+abbrev pub State : Type 0
+State = ℕ × ℕ × ℕ
+
+abbrev pub Event : Type 0
+Event = ℕ × Bool × ℕ
+
+abbrev pub initial : State
+initial = (0, 0, 0)
+
+abbrev pub allowed : ℕ → State → Event → Bool
+allowed n s e =
+    e.1 && ltb e.0 n && leb s.0 e.0 && ltb e.0 (s.0 + 64)
+        && leb s.1 e.0 && ltb (slot s.2 (e.0 - s.1)) 64
+
+abbrev pub receive : ℕ → State → Event → ℕ × ℕ
+receive n s e = cond (allowed n s e) (credit s.1 s.2 (e.0 - s.1)) (s.1, s.2)
+
+abbrev pub step : ℕ → State → Event → State
+step n s e = let r = receive n s e in (max s.0 (min e.2 r.0), r.0, r.1)
+
+abbrev pub run : ℕ → State → List Event → State
+run n s [] = s
+run n s (e ∷ es) = run n (step n s e) es
+
+-- Track the actual acceptance count of a distinguished logical fragment
+-- independently of the receiver's post-state. In particular, receiving a
+-- valid duplicate does not itself constitute admission.
+abbrev pub admissions : ℕ → State → List Event → ℕ → ℕ
+admissions n s [] i = 0
+admissions n s (e ∷ es) i = count (allowed n s e && eqb e.0 i)
+    + admissions n (step n s e) es i
+
+abbrev pub has : State → ℕ → Bool
+has s i = covered s.1 s.2 i
+
+pub receipt : (n : ℕ) (s : State) (e : Event) (i : ℕ) →
+    count (allowed n s e && eqb e.0 i) + count (has s i) ≡ count (has (step n s e) i)
+receipt n s e i = grind (credit_exact s.1 s.2 (e.0 - s.1) i)
+
+pub conservation : (n : ℕ) (s : State) (es : List Event) (i : ℕ) →
+    admissions n s es i + count (has s i) ≡ count (has (run n s es) i)
+conservation n s [] i = omega
+conservation n s (e ∷ es) i =
+    omega (receipt n s e i, conservation n (step n s e) es i)
+
+-- For any finite trace, every TSN is accepted at most once. The equality
+-- also rules out a receiver that fabricates an ACK with no DATA arrival.
+pub once : (n : ℕ) (es : List Event) (i : ℕ) →
+    admissions n initial es i ≡ count (has (run n initial es) i)
+once n es i = grind (conservation n initial es i, zero-test_bit i)
+
+pub monotone_step : (n : ℕ) (s : State) (e : Event) → s.0 ≤ s.1 →
+    let t = step n s e in (s.0 ≤ t.0) × (s.1 ≤ t.1) × (t.0 ≤ t.1)
+monotone_step n s e ordered = grind
+
+pub monotone : (n : ℕ) (s : State) (es : List Event) → s.0 ≤ s.1 →
+    let t = run n s es in (s.0 ≤ t.0) × (s.1 ≤ t.1) × (t.0 ≤ t.1)
+monotone n s [] ordered = grind
+monotone n s (e ∷ es) ordered =
+    let one = monotone_step n s e ordered in
+    let rest = monotone n (step n s e) es one.2 in
+    (omega, omega, rest.2)
+
+pub acknowledged_once : (n : ℕ) (es : List Event) (i : ℕ) →
+    i < (run n initial es).0 → admissions n initial es i ≡ 1
+acknowledged_once n es i ack = grind (once n es i, (monotone n initial es omega).2)
+
+pub at_most_once : (n : ℕ) (es : List Event) (i : ℕ) →
+    admissions n initial es i ≤ 1
+at_most_once n es i = grind (once n es i)
+
+-- No receipt in the untransmitted suffix. Both the record end and the
+-- right edge of the sender window are outside the receipt set.
+abbrev pub bounded : ℕ → State → Type 0
+bounded n s = (s.0 ≤ s.1) × ((i : ℕ) → n ≤ i → has s i ≡ false)
+    × ((i : ℕ) → s.0 + 64 ≤ i → has s i ≡ false)
+
+pub empty : (n : ℕ) → bounded n initial
+empty n = (omega, λ i h. grind (zero-test_bit i), λ i h. grind (zero-test_bit i))
+
+pub limits : (n : ℕ) (s : State) → bounded n s → (s.1 ≤ n) × (s.1 ≤ s.0 + 64)
+limits n s ok = grind (ok.1 n omega, ok.2 (s.0 + 64) omega)
+
+pub old_limit : (n : ℕ) (s : State) (e : Event) → bounded n s →
+    (i : ℕ) → s.0 + 64 ≤ i → has (step n s e) i ≡ false
+old_limit n s e ok i high = grind (receipt n s e i, ok.2 i high)
+
+pub bounded_step : (n : ℕ) (s : State) (e : Event) → bounded n s → bounded n (step n s e)
+bounded_step n s e ok =
+    let moves = monotone_step n s e ok.0 in
+    (moves.2, λ i high. grind (receipt n s e i, ok.1 i high),
+        λ i high. old_limit n s e ok i omega)
+
+pub safe : (n : ℕ) (s : State) (es : List Event) → bounded n s → bounded n (run n s es)
+safe n s [] ok = ok
+safe n s (e ∷ es) ok = safe n (step n s e) es (bounded_step n s e ok)
+
+-- RFC 9260 §6.2.1. Exactly the chunks in the newly acknowledged prefix
+-- can be released by the executable wire predicate. No modulus assumption
+-- is made on the initial TSN. All comparisons lie inside a 64-slot window.
+pub retire : (n origin i : ℕ) (s : State) (e : Event) → bounded n s →
+    s.0 ≤ i → i < s.0 + 64 →
+    let t = step n s e in
+    discharged (wire (origin + s.0)) (wire (origin + i))
+        (wire (origin + t.0 + 4294967295)) ≡ ltb i t.0
+retire n origin i s e ok lo hi =
+    let moves = monotone_step n s e ok.0 in
+    let high = old_limit n s e ok (s.0 + 64) omega in
+    let rx : (step n s e).1 ≤ s.0 + 64 = grind only (high) in
+    let exact = discharge_lift (origin + s.0) (origin + i) (origin + (step n s e).0)
+            omega omega omega omega in
+    grind only (exact)
+
+
+-- Count the actual transitions at which an application record becomes
+-- ready, separately from the bytes reconstructed by 'release'. Repeated
+-- retries after complete receipt do not enqueue another record.
+abbrev pub notifications : ℕ → State → List Event → ℕ
+notifications n s [] = 0
+notifications n s (e ∷ es) =
+    let t = step n s e in
+    count (ltb s.1 n && leb n t.1) + notifications n t es
+
+pub transition_count : (n : ℕ) (s : State) (es : List Event) → s.0 ≤ s.1 →
+    notifications n s es + count (leb n s.1) ≡ count (leb n (run n s es).1)
+transition_count n s [] order = omega
+transition_count n s (e ∷ es) order =
+    let edge = monotone_step n s e order in
+    let rest = transition_count n (step n s e) es edge.2 in
+    grind only (edge.1, rest)
+
+pub enqueue_once : (n : ℕ) (es : List Event) → 0 < n →
+    notifications n initial es ≡ count (eqb (run n initial es).1 n)
+enqueue_once n es positive =
+    let bound = safe n initial es (empty n) in
+    grind (transition_count n initial es omega, (limits n (run n initial es) bound).0)
+
+pub enough_parts : (bytes cuts : List ℕ) → 0 < length (fragments bytes cuts)
+enough_parts bytes [] = omega
+enough_parts bytes (cut ∷ cuts) = omega
+-- A released run reads immutable fragment payloads at their original
+-- TSN indices. Even when one SACK spans several formerly disjoint runs,
+-- concatenating every run yields exactly the received prefix, in order.
+abbrev pub release : List (List ℕ) → State → List Event → List (List ℕ)
+release parts s [] = []
+release parts s (e ∷ es) =
+    let t = step (length parts) s e in
+    take (t.1 - s.1) (drop s.1 parts) ++ release parts t es
+
+pub prefix : (parts : List (List ℕ)) (s : State) (es : List Event) → s.0 ≤ s.1 →
+    take s.1 parts ++ release parts s es ≡ take (run (length parts) s es).1 parts
+prefix parts s [] order = append-nil (take s.1 parts)
+prefix parts s (e ∷ es) order =
+    let next = step (length parts) s e in
+    let moves = monotone_step (length parts) s e order in
+    let span : s.1 + (next.1 - s.1) ≡ next.1 = omega in
+    rw (← append_assoc, ← take-add s.1 (next.1 - s.1) parts, span)
+        (prefix parts next es moves.2)
+
+pub ordered : (parts : List (List ℕ)) (es : List Event) →
+    release parts initial es ≡ take (run (length parts) initial es).1 parts
+ordered parts es = prefix parts initial es omega
+
+-- Application delivery is atomic. A record is exposed only when the last
+-- gap closes, regardless of whether the corresponding SACK is later lost.
+abbrev pub delivered : List (List ℕ) → List Event → List (List ℕ)
+delivered parts es = cond (eqb (notifications (length parts) initial es) 1)
+    [ assemble (release parts initial es) ] []
+
+pub success : (bytes cuts : List ℕ) (es : List Event) →
+    let parts = fragments bytes cuts in (run (length parts) initial es).0 ≡ length parts →
+    delivered parts es ≡ [ bytes ]
+success bytes cuts es done =
+    let parts = fragments bytes cuts in
+    let bound = safe (length parts) initial es (empty (length parts)) in
+    let complete : (run (length parts) initial es).1 ≡ length parts =
+        omega (bound.0, (limits (length parts) (run (length parts) initial es) bound).0) in
+    let exact : release parts initial es ≡ parts =
+        rw (ordered parts es, complete) (take-length parts) in
+    grind (reconstruct bytes cuts, enqueue_once (length parts) es (enough_parts bytes cuts))
+
+-- A valid receive window always has a gap at bit zero. This rules out
+-- a stalled duplicate at the left edge during the progress argument.
+abbrev pub ready : ℕ → State → Type 0
+ready n s = (bounded n s) × (s.2 < 2 ^ 64) × (test_bit s.2 0 ≡ false)
+
+pub drain_smaller : (fuel mask : ℕ) → (drain fuel mask).1 ≤ mask
+drain_smaller zero mask = grind
+drain_smaller (suc fuel) mask = grind (drain_smaller fuel (mask / 2))
+
+pub ready_step : (n : ℕ) (s : State) (e : Event) → ready n s → ready n (step n s e)
+ready_step n s e valid =
+    let d = e.0 - s.1 in
+    let range : allowed n s e ≡ true → d < 64 = λ a. grind in
+    let small : allowed n s e ≡ true → (credit s.1 s.2 d).1 < 2 ^ 64 = λ a.
+        omega (drain_smaller 64 (mark s.2 d),
+            bit_or-lt-two-pow 64 s.2 (2 ^ d) valid.1 (two-pow-lt-two-pow d 64 (range a))) in
+    let gap : allowed n s e ≡ true → test_bit (credit s.1 s.2 d).1 0 ≡ false =
+        λ a. next_missing s.1 s.2 d valid.1 (range a) in
+    (bounded_step n s e valid.0, grind only (small, valid.1), grind only (gap, valid.2))
+
+pub ready_run : (n : ℕ) (s : State) (es : List Event) → ready n s → ready n (run n s es)
+ready_run n s [] valid = valid
+ready_run n s (e ∷ es) valid = ready_run n (step n s e) es (ready_step n s e valid)
+
+-- Fairness in a finite run (RFC 9260 §§6.2, 6.3.3, 8.1). Within the retry
+-- budget, let each still outstanding left edge eventually have one
+-- DATA/response round succeed. An arbitrary finite burst can precede each
+-- success. The receiver may already have all DATA but its last SACK was
+-- lost. There is no progress claim if the peer disappears or timers stop.
+abbrev pub repair : ℕ → State → Event
+repair n s = (s.0, true, n)
+
+pub advances : (n : ℕ) (s : State) → ready n s → s.0 < n →
+    s.0 < (step n s (repair n s)).0
+advances n s valid more =
+    let e = repair n s in
+    let t = step n s e in
+    let holds = ready_step n s e valid in
+    let in_order : s.0 ≡ s.1 → allowed n s e ≡ true = λ same. grind (valid.2) in
+    let past : t.1 ≡ s.0 → has t s.0 ≡ false = λ eq. grind only (holds.2, eq) in
+    let next : s.0 < t.1 = grind only (in_order, past, receipt n s e s.0,
+        valid.0.0, (monotone_step n s e valid.0.0).1) in
+    grind only (next, more)
+
+pub run_append : (n : ℕ) (s : State) (xs ys : List Event) →
+    run n s (xs ++ ys) ≡ run n (run n s xs) ys
+run_append n s [] ys = refl
+run_append n s (e ∷ xs) ys = run_append n (step n s e) xs ys
+
+abbrev pub fair : ℕ → State → List (List Event) → List Event
+fair n s [] = []
+fair n s (noise ∷ rest) =
+    let t = run n s noise in
+    let e = repair n t in
+    noise ++ e ∷ fair n (step n t e) rest
+
+pub progress : (n : ℕ) (s : State) (rounds : List (List Event)) →
+    ready n s → n ≤ s.0 + length rounds → (run n s (fair n s rounds)).0 ≡ n
+progress n s [] valid enough = omega (valid.0.0, (limits n s valid.0).0)
+progress n s (noise ∷ rest) valid enough =
+    let t = run n s noise in
+    let good = ready_run n s noise valid in
+    let e = repair n t in
+    let budget : n ≤ (step n t e).0 + length rest =
+        grind only (enough, (monotone n s noise valid.0.0).0, advances n t good,
+            (monotone_step n t e good.0.0).0) in
+    rw (run_append n s noise (e ∷ fair n (step n t e) rest))
+        (progress n (step n t e) rest (ready_step n t e good) budget)
+
+-- Any cuts of a finite record and any interleaving of other DATA,
+-- duplicates, delays and losses within the fairness bound. The sender
+-- retires the record and the peer releases the original bytes once.
+pub reliable_record : (bytes cuts : List ℕ) (rounds : List (List Event)) →
+    let parts = fragments bytes cuts in
+    let n = length parts in
+    let es = fair n initial rounds in
+    n ≤ length rounds →
+    ((run n initial es).0 ≡ n) × (delivered parts es ≡ [ bytes ])
+reliable_record bytes cuts rounds enough =
+    let n = length (fragments bytes cuts) in
+    let valid : ready n initial = (empty n, omega, zero-test_bit 0) in
+    let done = progress n initial rounds valid omega in
+    (done, success bytes cuts (fair n initial rounds) done)
