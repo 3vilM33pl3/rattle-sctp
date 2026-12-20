@@ -37,3 +37,35 @@ pub(super) fn monitoring(phase: u8) -> bool
 {
     phase == 3 || phase == 4 || phase == 6
 }
+
+#[derive(Drop)]
+pub(super) struct Probe {
+    pub(super) info: Vec<u8>,
+    pub(super) sent: u64,
+    pub(super) deadline: u64,
+}
+
+/// RFC 9260 §§5.4 and 8.3. Bind path recovery to a single live
+/// challenge. A duplicate cannot reuse an already consumed echo.
+#[total]
+pub(super) fn accept_echo(pending: &mut Option<Probe>, health: &mut sctp_path::Health,
+                          echo: &[u8], now: u64) -> Option<u64>
+    ensures ignored { result ≡ None → (pending.new ≡ pending.old) × (health.new ≡ health.old) }
+    ensures consumed {
+        (sent : ℕ) → result ≡ Some sent →
+            (pending.new ≡ None) × (health.new.verified ≡ true)
+            × (health.new.down ≡ false) × (health.new.failures ≡ 0)
+            × (p : _) × (pending.old ≡ Some p) × (sent ≡ p.sent)
+            × (echo.now ≡ p.info) × (0 < length p.info) × (sent ≤ now) × (now < p.deadline)
+    }
+    ensures progress {
+        (p : _) → pending.old ≡ Some p → echo.now ≡ p.info → 0 < length p.info →
+            p.sent ≤ now → now < p.deadline → result ≡ Some p.sent
+    }
+{
+    let Some(p) = pending.as_ref() else { return None };
+    let sent = p.sent;
+    if !health.confirm(&p.info,echo,sent,now,p.deadline) { return None; }
+    *pending = None;
+    Some(sent)
+}

@@ -4,6 +4,7 @@
 use super::{cookie, policy, transport, Datagram, Endpoint};
 use super::packet::{chunk, packet, put16, word};
 use sctp_path::Health;
+use super::policy::Probe;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PathState {
@@ -18,14 +19,8 @@ pub struct PathEvent {
     pub state: PathState,
 }
 
-struct Probe {
-    info: Vec<u8>,
-    sent: u64,
-    deadline: u64,
-}
-
 pub(super) struct Monitor {
-    health: Health,
+    pub(super) health: Health,
     limit: u32,
     interval: Option<u32>,
     pending: Option<Probe>,
@@ -165,12 +160,10 @@ impl Endpoint {
         if !policy::monitoring(self.state()) { return; }
         let p = &mut self.paths[path as usize];
         let w = &mut p.watch;
-        let Some(probe) = &w.pending else { return };
         let down = w.health.inactive();
         let fresh = !w.health.confirmed();
-        if !w.health.confirm(&probe.info,echo,probe.sent,now,probe.deadline) { return; }
-        let sample = (now-probe.sent).min(u32::MAX as u64) as u32;
-        w.pending = None;
+        let Some(sent) = policy::accept_echo(&mut w.pending,&mut w.health,echo,now) else { return };
+        let sample = (now-sent).min(u32::MAX as u64) as u32;
         p.sample(sample);
         if self.slots.is_empty() { self.association_errors = 0; }
         if fresh { self.notify(path,PathState::Confirmed); }

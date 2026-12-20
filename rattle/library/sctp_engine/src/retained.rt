@@ -165,7 +165,7 @@ impl Retained {
     /// use this encoder. Everything after the common header is exactly
     /// the retained frame, including TSN, flags, payload and padding.
     #[total]
-    pub(super) fn datagram(&self, index: usize, local: u16, peer: u16, tag: u32) -> Option<Vec<u8>>
+    fn datagram(&self, index: usize, local: u16, peer: u16, tag: u32) -> Option<Vec<u8>>
         ensures exact {
             (bytes : _) → result ≡ Some bytes → at self.now.frames index ≡ Some (drop 12 bytes)
         }
@@ -192,5 +192,26 @@ impl Retained {
         }
     {
         machine.network(event,self.busy(queued,reset),tag,local,peer,reflected,false);
+    }
+}
+
+impl Retained {
+    /// RFC 9260 §§5.4 and 6.4.1. Use the same path gate for first
+    /// transmission, T3 retransmission, fast recovery and window probes.
+    #[total]
+    pub(super) fn routed(&self, index: usize, local: u16, peer: u16, tag: u32,
+                         health: &sctp_path::Health) -> Option<Vec<u8>>
+        ensures route {
+            (bytes : _) → result ≡ Some bytes →
+                (health.now.verified ≡ true) × (health.now.down ≡ false)
+                × (at self.now.frames index ≡ Some (drop 12 bytes))
+        }
+        ensures progress {
+            health.now.verified ≡ true → health.now.down ≡ false →
+            index < length self.now.frames → result ≢ None
+        }
+    {
+        if !health.active() { return None; }
+        self.datagram(index,local,peer,tag)
     }
 }
