@@ -23,7 +23,11 @@ The [UDP test](../tests/library/net/sctp_engine_udp.rt) runs Rattle at both ends
 
 The [packet tests](../library/sctp_engine/src/tests.rt) connect two endpoints using in-memory datagrams and explicit timestamps. For example, `packet_loss_matrix` explores all 256 combinations of DATA and SACK loss over the first four attempts and allows a successful fifth attempt. The four-fragment test exercises all 24 arrival orders, delivers each packet twice and returns acknowledgements newest first across TSN wrap. Other cases cover fast retransmission, withdrawn gap reports, cookie tampering, path failover and lost shutdown responses.
 
-For a live check, the [Rattle client](../tests/library/net/sctp_engine_peer/src/main.rt) opens a UDP socket and performs the SCTP handshake itself. The [peer script](../tests/library/net/sctp_engine_peer/peers.sh) builds the Rust and Go servers with the supplied toolchains and runs each in a fresh Linux user and network namespace. Both servers use Linux SCTP. The exchange checks stream 1, payload protocol identifier (PPID) `0x01020304`, reply bytes and orderly end of file.
+### Test loss recovery against Linux SCTP
+
+The [peer script](../tests/library/net/sctp_engine_peer/peers.sh) builds the [Rust](../tests/library/net/sctp_engine_peer/peer.rs) and [Go](../tests/library/net/sctp_engine_peer/peer.go) servers with the supplied toolchains. Each runs in a fresh Linux user and network namespace. Both servers use the Linux SCTP stack. The [Rattle client](../tests/library/net/sctp_engine_peer/src/main.rt) drives `Endpoint` directly over UDP so it can deliberately drop one outgoing datagram.
+
+The client sends `rattle` followed by a 16 KiB record on stream 1 with payload protocol identifier (PPID) `0x01020304`. It checks that at least four chunks are outstanding, withholds the first DATA fragment of the second record and checks the retransmitted packet byte for byte. Each server verifies both record boundaries, stream numbers, PPIDs and every payload byte before replying. The client checks the reply and closes the association. The server checks for end of file.
 
 ```sh
 bazel build --define checked=off //tests/library/net/sctp_engine_peer
@@ -36,7 +40,7 @@ The host needs SCTP with UDP encapsulation, permission to create user and networ
 
 ## Drive one association
 
-Add `//library/sctp_engine` and `//library/std` to the target's dependencies, as in the [client BUILD file](../tests/library/net/sctp_engine_peer/BUILD.bazel). Each [`UdpAssociation`](../library/sctp_engine/src/udp.rt) owns one socket and one endpoint. The client fixture uses the following setup inside an `io::Result` function.
+Add `//library/sctp_engine` and `//library/std` to the target's dependencies, as in the [client BUILD file](../tests/library/net/sctp_engine_peer/BUILD.bazel). Each [`UdpAssociation`](../library/sctp_engine/src/udp.rt) owns one socket and one endpoint. The [Rattle loopback fixture](../tests/library/net/sctp_engine_udp.rt) uses this wrapper at both ends. To connect to a Linux SCTP peer with UDP encapsulation, use the following setup inside an `io::Result` function.
 
 ```rattle
 use std::net::{SocketAddr, UdpSocket};
@@ -72,11 +76,15 @@ The [two-peer model](../library/sctp_exchange/specs/Lib.antt) starts with an est
 * **Safety for every finite trace.** `at_most_once` counts admissions of each fragment. `acknowledged_once` shows that every fragment retired by the sender was admitted exactly once. `ordered` gives the original fragment prefix in order, and `enqueue_once` counts a single transition to a complete record.
 * **Conditional progress.** In each round, arbitrary finite traffic is followed by delivery of the sender’s oldest unacknowledged fragment and a fresh cumulative ACK. With at least as many such rounds as fragments, `progress` and `reliable_record` show that the sender retires the record and the peer receives the original bytes once. One round can close several gaps.
 * **Across successive records.** `stream_prefix` shows that on one ordered stream the receiver’s notices form a prefix of the submitted records, preserving bytes, lifted first TSNs and wrapping stream sequence numbers. The receiver can lead the sender by at most one completed record while the final SACK is outstanding. Under the same service condition for each record, `stream_progress` gives the entire submitted sequence.
-* **Connection to the running code.** The [window predicates](../library/sctp_exchange/src/lib.rt) compare wrapping wire TSNs. The [retention queue](../library/sctp_engine/src/retained.rt) checks the TSN of each saved frame, returns the same bytes for retransmission and releases only the cumulatively acknowledged prefix. Its close operation keeps the association pending while frames remain.
+* **Connection to the running code.** The [window predicates](../library/sctp_exchange/src/lib.rt) compare wrapping wire TSNs. The [retention queue](../library/sctp_engine/src/retained.rt) checks the TSN and payload of each saved frame, returns the same bytes for retransmission and releases only the cumulatively acknowledged prefix. Its close operation keeps the association pending while frames remain.
 
 The executable [`sctp_exchange::replay`](../library/sctp_exchange/src/lib.rt) uses the same `slot` and `credit` operations as the [live receiver](../library/sctp_delivery/src/lib.rt). Its contract relates the returned sender prefix, receiver prefix and gap bitmap to `run` for the entire event list. In the [three-fragment example](../library/sctp_exchange/src/tests.rt), losing the final SACK leaves the state at `(0, 3, 0)`. The sender has no cumulative acknowledgement, the receiver has all three fragments and the gap bitmap is empty.
 
-The [engine refinement lemmas](../library/sctp_engine/specs/Lib.antt) relate the wire operations to that model. For a DATA arrival accepted by the model, `receive_refines` shows that the wire cursor and gap bitmap agree with the modeled receiver step. Given a valid cumulative ACK, `retired_prefix` identifies exactly which saved TSNs it covers, including across wraparound.
+The [receiver comparison test](../library/sctp_exchange/src/tests.rt) enumerates 625 schedules of four fragment arrivals or losses. It compares the live receiver’s cumulative ACK and gap reports with the replay result after every step, including subsequent repairs across TSN wrap.
+
+The [engine refinement lemmas](../library/sctp_engine/specs/Lib.antt) relate the wire operations to that model. Starting from matching states, [`consume`](../library/sctp_engine/src/receipt.rt) and `receive_refines` show that a DATA arrival accepted by both the live receiver and the model produces the same wire cursor and gap bitmap. Given a valid cumulative ACK, `retired_prefix` identifies exactly which saved TSNs it covers, including across wraparound.
+
+The [`gap_receipt` and `retired_once` theorems](../library/sctp_exchange/specs/Lib.antt) relate each position in a reported gap block and each newly retired TSN to exactly one fragment admission in the modeled history.
 
 The [earlier single-flight argument](../library/sctp_engine/specs/Lib.antt) also has a theorem named `reliable_record`. It treats each fragment as a separate exchange with a retry budget. Use the [two-peer theorem](../library/sctp_exchange/specs/Lib.antt) for the sliding window.
 
