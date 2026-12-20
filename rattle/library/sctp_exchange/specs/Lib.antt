@@ -2,12 +2,12 @@
 -- RFC 9260 §§1.6, 6.1, 6.2 and 6.7. The lifted counters count chunks
 -- from the initial TSN. Wire values wrap independently of these counters.
 from Prim.Native.Nat use ℕ, min, max, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌^◌
-from Rattle.sctp_delivery.specs use distance, lift_distance, slot, drain, mark, next_missing, credit, credit_exact, covered, count, assemble, fragments, reconstruct
+from Rattle.sctp_delivery.specs use distance, lift_distance, slot, drain, mark, next_missing, credit, credit_exact, covered, count, assemble, fragments, reconstruct, advance
 from native.Bits use test_bit, zero-test_bit, bit_or-lt-two-pow, two-pow-lt-two-pow
 from native.Bool use eqb, leb, ltb
-from native.List use length, take, drop, take-add, take-length
+from native.List use replicate, length-replicate, length, take, drop, take-add, take-length
 from std.Bool use Bool, cond, true, false, ◌&&◌
-from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc
+from std.List use List, map, [], ◌∷◌, ◌++◌, append-nil, append_assoc
 from std.Path use refl, ◌≡◌
 
 abbrev pub window : ℕ → ℕ → ℕ → Bool
@@ -304,3 +304,102 @@ reliable_record bytes cuts rounds enough =
     let valid : ready n initial = (empty n, omega, zero-test_bit 0) in
     let done = progress n initial rounds valid omega in
     (done, success bytes cuts (fair n initial rounds) done)
+
+-- RFC 9260 §§6.5, 6.6, 6.9. Compose records on a single ordered stream.
+-- A record consists of bytes and fragment cuts. The sender opens the next
+-- TSN range only after the whole preceding record has a cumulative ACK.
+-- The next record has a fresh *lifted* origin even across a wire wrap.
+-- The schedule is indexed by lifted origin and chunk count, so a retry
+-- from a previous record cannot supply a different payload at this index.
+abbrev pub Record : Type 0
+Record = List ℕ × List ℕ
+
+abbrev pub Notice : Type 0
+Notice = ℕ × ℕ × List ℕ
+
+abbrev pub Schedule : Type 0
+Schedule = ℕ → ℕ → List Event
+
+abbrev pub size : Record → ℕ
+size rec = length (fragments rec.0 rec.1)
+
+pub distinct_range : (origin i j : ℕ) (rec : Record) → i < size rec →
+    origin + i < (origin + size rec) + j
+distinct_range origin i j rec within = omega
+
+-- Reference trace in submission order. Keep the lifted first TSN, wire
+-- SSN and payload together so identical application byte strings are
+-- distinguishable, even when the 16-bit stream sequence number wraps.
+abbrev pub submitted : ℕ → ℕ → List Record → List Notice
+submitted origin ssn [] = []
+submitted origin ssn (rec ∷ rest) =
+    (origin, ssn, rec.0) ∷ submitted (origin + size rec) (advance ssn false) rest
+
+abbrev pub tag : ℕ → ℕ → List ℕ → Notice
+tag origin ssn bytes = (origin, ssn, bytes)
+
+-- Count records retired at the sender and completed at the receiver
+-- separately. Generate the actual notices from the reconstructed bytes.
+abbrev pub stream : ℕ → ℕ → List Record → Schedule → ℕ × ℕ × List Notice
+stream origin ssn [] network = (0, 0, [])
+stream origin ssn (rec ∷ rest) network =
+    let n = size rec in
+    let es = network origin n in
+    let t = run n initial es in
+    let here = map (tag origin ssn) (delivered (fragments rec.0 rec.1) es) in
+    let more = stream (origin + n) (advance ssn false) rest network in
+    cond (eqb t.0 n)
+        (suc more.0, suc more.1, here ++ more.2)
+        (0, count (eqb t.1 n), here)
+
+pub completed : (bytes cuts : List ℕ) (es : List Event) →
+    let parts = fragments bytes cuts in
+    let n = length parts in
+    delivered parts es ≡ cond (eqb (run n initial es).1 n) [ bytes ] []
+completed bytes cuts es =
+    let parts = fragments bytes cuts in
+    let n = length parts in
+    let exact : (run n initial es).1 ≡ n → release parts initial es ≡ parts =
+        λ done. rw (ordered parts es, done) (take-length parts) in
+    grind (reconstruct bytes cuts, enqueue_once n es (enough_parts bytes cuts))
+
+-- Even if a final SACK is lost, the receiver leads by at most one record.
+-- The prefix length is computed from receive cursors independently of the
+-- emitted notices. Empty, lost, reordered or duplicate traces are allowed.
+pub stream_prefix : (origin ssn : ℕ) (records : List Record) (network : Schedule) →
+    let result = stream origin ssn records network in
+    (result.0 ≤ result.1) × (result.1 ≤ result.0 + 1) × (result.1 ≤ length records)
+    × (result.2 ≡ take result.1 (submitted origin ssn records))
+stream_prefix origin ssn [] network = (omega, omega, omega, refl)
+stream_prefix origin ssn (rec ∷ rest) network =
+    let n = size rec in
+    let es = network origin n in
+    let head = completed rec.0 rec.1 es in
+    let tail = stream_prefix (origin + n) (advance ssn false) rest network in
+    let first = success rec.0 rec.1 es in
+    grind only (head, tail, first)
+
+abbrev pub Rounds : Type 0
+Rounds = ℕ → ℕ → List (List Event)
+
+abbrev pub service : Rounds → Schedule
+service rounds origin n = fair n initial (rounds origin n)
+
+pub stream_progress : (origin ssn : ℕ) (records : List Record) (rounds : Rounds) →
+    ((start n : ℕ) → n ≤ length (rounds start n)) →
+    stream origin ssn records (service rounds) ≡
+        (length records, length records, submitted origin ssn records)
+stream_progress origin ssn [] rounds enough = refl
+stream_progress origin ssn (rec ∷ rest) rounds enough =
+    let n = size rec in
+    let first = reliable_record rec.0 rec.1 (rounds origin n) (enough origin n) in
+    let later = stream_progress (origin + n) (advance ssn false) rest rounds enough in
+    grind only (first, later)
+
+-- A constructive witness for the service premise. For each record, choose
+-- one uninterrupted DATA/SACK opportunity per fragment.
+abbrev pub uninterrupted : Rounds
+uninterrupted origin n = replicate n []
+
+pub available : (origin n : ℕ) → n ≤ length (uninterrupted origin n)
+available origin n = omega (length-replicate {A = List Event} n [])
