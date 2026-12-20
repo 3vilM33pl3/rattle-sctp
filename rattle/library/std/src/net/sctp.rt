@@ -1,0 +1,434 @@
+// Socket trait implementations adapted from tcp.rt (Rust Project Developers,
+// modified by Anthropic). See library/third_party/rust for original notices.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Native Linux SCTP. The kernel owns associations, streams, congestion control,
+//! fragmentation and retransmission. Use recv_message to preserve record boundaries.
+
+mod options;
+mod record;
+
+pub use options::*;
+pub use record::{SctpNotification, SctpReceive, SctpReceiveFlags, SctpReceiveFrom};
+
+use core::time::Duration;
+use crate::io::{self, Error, ErrorKind, Read, Write, IoSlice, IoSliceMut};
+use crate::net::encoding::{decode, encode};
+use crate::net::lookup::unresolved;
+use crate::net::socket::Socket;
+use crate::net::{Shutdown, SocketAddr, ToSocketAddrs};
+use crate::os::fd::{
+    AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd, RawFd, checked, descriptor_impls,
+};
+use crate::os::linux;
+use crate::string::String;
+use crate::vec::Vec;
+
+/// A single association (RFC 6458 §4).
+pub struct SctpStream(Socket);
+/// One-to-one passive endpoint (RFC 6458 §4.1.3).
+pub struct SctpListener(Socket);
+/// A one-to-many endpoint. A send can initiate a new association (RFC 6458 §3).
+pub struct SctpSocket(Socket);
+
+// RFC 6458 §§3.1.1 and 4.1.1. SOCK_CLOEXEC applies to both styles.
+#[partial]
+#[never_panics]
+#[unconfined]
+fn open(address: SocketAddr, many: bool) -> io::Result<Socket> {
+    let answer = match (address.is_ipv4(), many) {
+        (true, false) => linux::socket(2, 0x80001, 132),
+        (false, false) => linux::socket(10, 0x80001, 132),
+        (true, true) => linux::socket(2, 0x80005, 132),
+        (false, true) => linux::socket(10, 0x80005, 132),
+    };
+    Ok(Socket(OwnedFd::from_answer(answer)?))
+}
+
+/// One endpoint with multiple addresses, all in one family and sharing a port.
+pub struct SctpMultiAddr {
+    addrs: Vec<SocketAddr>,
+}
+
+impl SctpMultiAddr {
+    #[partial]
+    pub fn new(addrs: Vec<SocketAddr>) -> io::Result<Self> {
+        let first = *addrs.first().ok_or(Error::from(ErrorKind::InvalidInput))?;
+        for address in &addrs {
+            if first.is_ipv4() != address.is_ipv4() || first.port() != address.port() {
+                return Err(Error::from(ErrorKind::InvalidInput));
+            }
+        }
+        Ok(Self { addrs })
+    }
+
+    pub fn addrs(&self) -> &[SocketAddr] {
+        self.addrs.as_slice()
+    }
+
+    fn first(&self) -> io::Result<SocketAddr> {
+        match self.addrs.first() {
+            Some(address) => Ok(*address),
+            None => Err(Error::from(ErrorKind::InvalidInput)),
+        }
+    }
+}
+
+#[partial]
+#[unconfined]
+fn bound(address: SocketAddr, many: bool, listen: bool) -> io::Result<Socket> {
+    let socket = open(address, many)?;
+    socket.bind(encode(address).as_slice())?;
+    if listen {
+        socket.listen(128)?;
+    }
+    Ok(socket)
+}
+
+#[partial]
+#[unconfined]
+fn bind_many(local: &SctpMultiAddr, many: bool, listen: bool) -> io::Result<Socket> {
+    let socket = open(local.first()?, many)?;
+    let packed = options::pack(local.addrs())?;
+    let len = packed.len();
+    if len == 0 || len > 0x7fff_ffff {
+        return Err(Error::from(ErrorKind::InvalidInput));
+    }
+    checked(linux::setsockopt_sctp_bindx_add(socket.0.descriptor, 132, 100, Some(packed.as_slice()), len as u32))?;
+    if listen {
+        socket.listen(128)?;
+    }
+    Ok(socket)
+}
+
+impl SctpStream {
+    #[partial]
+    #[unconfined]
+    pub fn connect<A: ToSocketAddrs>(addresses: A) -> io::Result<Self> {
+        Self::dial(addresses, None)
+    }
+
+    #[partial]
+    #[unconfined]
+    pub fn connect_with_init_options<A: ToSocketAddrs>(addresses: A, opts: SctpInitOptions) -> io::Result<Self> {
+        Self::dial(addresses, Some(opts))
+    }
+
+    #[partial]
+    #[unconfined]
+    fn dial<A: ToSocketAddrs>(addresses: A, init: Option<SctpInitOptions>) -> io::Result<Self> {
+        let mut last = unresolved();
+        for address in addresses.to_socket_addrs()? {
+            match Self::connect_to(address, init) {
+                Ok(stream) => return Ok(stream),
+                Err(error) => last = error,
+            }
+        }
+        Err(last)
+    }
+
+    #[partial]
+    #[unconfined]
+    fn connect_to(address: SocketAddr, init: Option<SctpInitOptions>) -> io::Result<Self> {
+        let stream = SctpStream(open(address, false)?);
+        if let Some(options) = init {
+            stream.set_init_options(options)?;
+        }
+        stream.0.connect(encode(address).as_slice())?;
+        Ok(stream)
+    }
+
+    #[partial]
+    #[unconfined]
+    pub fn connect_multi(remote: &SctpMultiAddr) -> io::Result<Self> {
+        let stream = SctpStream(open(remote.first()?, false)?);
+        stream.connect_bound_multi(remote)?;
+        Ok(stream)
+    }
+
+    /// RFC 6458 §9.9. Linux's original CONNECTX takes the addresses inline.
+    #[partial]
+    #[unconfined]
+    pub fn connect_bound_multi(&self, remote: &SctpMultiAddr) -> io::Result<()> {
+        let packed = options::pack(remote.addrs())?;
+        let len = packed.len();
+        if len == 0 || len > 0x7fff_ffff {
+            return Err(Error::from(ErrorKind::InvalidInput));
+        }
+        checked(linux::setsockopt_sctp_connectx_old(self.0.0.descriptor, 132, 107, Some(packed.as_slice()), len as u32))?;
+        Ok(())
+    }
+
+    #[partial]
+    #[unconfined]
+    pub fn connect_bound<A: ToSocketAddrs>(&self, addresses: A) -> io::Result<()> {
+        let mut last = unresolved();
+        for address in addresses.to_socket_addrs()? {
+            match self.0.connect(encode(address).as_slice()) {
+                Ok(()) => return Ok(()),
+                Err(error) => last = error,
+            }
+        }
+        Err(last)
+    }
+
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn peer_addr(&self) -> io::Result<SocketAddr> {
+        decode(self.0.peer_address()?)
+    }
+
+    /// RFC 6458 §4.1.7. SCTP does not offer TCP-style half closure.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn shutdown(&self, how: Shutdown) -> io::Result<()> {
+        self.0.shutdown(how)
+    }
+
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn send(&self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.is_empty() {
+            return Err(Error::from(ErrorKind::InvalidInput));
+        }
+        self.0.write(bytes)
+    }
+
+    #[partial]
+    #[unconfined]
+    pub fn recv_message(&self, buffer: &mut [u8]) -> io::Result<SctpReceive> {
+        Ok(record::receive(&self.0, buffer, false)?.receive)
+    }
+}
+
+impl SctpListener {
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    pub fn accept(&self) -> io::Result<(SctpStream, SocketAddr)> {
+        let (socket, peer) = self.0.accept()?;
+        Ok((SctpStream(socket), decode(peer)?))
+    }
+
+    pub fn incoming(&self) -> SctpIncoming<'_> {
+        SctpIncoming { listener: self }
+    }
+}
+
+impl SctpSocket {
+    #[partial]
+    #[unconfined]
+    pub fn send_to<A: ToSocketAddrs>(&self, bytes: &[u8], addresses: A) -> io::Result<usize> {
+        if bytes.is_empty() {
+            return Err(Error::from(ErrorKind::InvalidInput));
+        }
+        match addresses.to_socket_addrs()?.next() {
+            Some(address) => self.0.send_to(bytes, encode(address).as_slice()),
+            None => Err(unresolved()),
+        }
+    }
+
+    #[partial]
+    #[unconfined]
+    pub fn recv_message(&self, buffer: &mut [u8]) -> io::Result<SctpReceiveFrom> {
+        record::receive(&self.0, buffer, true)
+    }
+}
+
+macro_rules! endpoint {
+    ($name:ident, $many:literal, $listen:literal) => {
+        impl $name {
+            #[partial]
+            #[unconfined]
+            pub fn bind<A: ToSocketAddrs>(addresses: A) -> io::Result<$name> {
+                let mut last = unresolved();
+                for address in addresses.to_socket_addrs()? {
+                    match bound(address, $many, $listen) {
+                        Ok(socket) => return Ok($name(socket)),
+                        Err(error) => last = error,
+                    }
+                }
+                Err(last)
+            }
+
+            #[partial]
+            #[unconfined]
+            pub fn bind_multi(local: &SctpMultiAddr) -> io::Result<$name> {
+                Ok($name(bind_many(local, $many, $listen)?))
+            }
+
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            pub fn local_addr(&self) -> io::Result<SocketAddr> {
+                decode(self.0.local_address()?)
+            }
+
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            pub fn try_clone(&self) -> io::Result<$name> {
+                Ok($name(self.0.try_clone()?))
+            }
+
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            pub fn take_error(&self) -> io::Result<Option<Error>> {
+                self.0.take_error()
+            }
+
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            pub fn set_nonblocking(&self, on: bool) -> io::Result<()> {
+                self.0.set_nonblocking(on)
+            }
+
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            pub fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+                self.0.set_read_timeout(timeout)
+            }
+
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            pub fn read_timeout(&self) -> io::Result<Option<Duration>> {
+                self.0.read_timeout()
+            }
+
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            pub fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+                self.0.set_write_timeout(timeout)
+            }
+
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            pub fn write_timeout(&self) -> io::Result<Option<Duration>> {
+                self.0.write_timeout()
+            }
+        }
+
+        impl Drop for $name {
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            fn drop(&mut self);
+        }
+
+        descriptor_impls!($name, Socket);
+    };
+}
+
+endpoint!(SctpStream, false, false);
+endpoint!(SctpListener, false, true);
+endpoint!(SctpSocket, true, true);
+
+/// An iterator over accepted associations. Each item can fail independently.
+pub struct SctpIncoming<'a> {
+    listener: &'a SctpListener,
+}
+
+impl Iterator for SctpIncoming<'_> {
+    type Item = io::Result<SctpStream>;
+
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn next(&mut self) -> Option<io::Result<SctpStream>> {
+        Some(match self.listener.accept() {
+            Ok((stream, _)) => Ok(stream),
+            Err(error) => Err(error),
+        })
+    }
+}
+
+
+// The byte-stream adapters discard message boundaries. Use send and recv_message
+// for a record-oriented interface, especially if notifications are enabled.
+macro_rules! stream_io {
+    ($stream:ty) => {
+        impl Read for $stream {
+            ghost read_gives = { λ _ old _ result _. specs.streams.AtMost old result };
+            ghost read_to_end_gives = { specs.streams.AppendsRest };
+            ghost read_to_string_gives = { specs.streams.AsText specs.streams.AppendsRest };
+
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                self.0.read(buffer)
+            }
+
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            fn read_to_end(&mut self, bytes: &mut Vec<u8>) -> io::Result<usize> {
+                self.0.read_to_end(bytes)
+            }
+
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            fn read_to_string(&mut self, text: &mut String) -> io::Result<usize> {
+                let mut bytes = Vec::new();
+                let answer = self.read_to_end(&mut bytes);
+                io::append_text(text, bytes.as_slice(), answer)
+            }
+
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            fn read_exact(&mut self, buffer: &mut [u8]) -> io::Result<()> {
+                io::fill_by_reading(self, buffer)
+            }
+
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            fn read_vectored(&mut self, buffers: &mut [IoSliceMut<'_>]) -> io::Result<usize> {
+                io::described(io::read_vectored(self.0.0.descriptor, buffers))
+            }
+        }
+
+        impl Write for $stream {
+            ghost write_gives = { λ _ bytes result _. specs.streams.AtMost bytes result };
+
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0.write(bytes)
+            }
+
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+                io::write_whole(&mut &self.0, bytes)
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+
+            #[partial]
+            #[never_panics]
+            #[unconfined]
+            fn write_vectored(&mut self, buffers: &[IoSlice<'_>]) -> io::Result<usize> {
+                self.0.write_vectored(buffers)
+            }
+        }
+    };
+}
+
+stream_io!(SctpStream);
+stream_io!(&SctpStream);

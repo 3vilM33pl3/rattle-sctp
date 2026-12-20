@@ -36,7 +36,7 @@ pub(super) fn decode(address: RawAddress) -> io::Result<SocketAddr> {
 
 #[partial]
 #[never_panics]
-fn try_decode(bytes: &[u8]) -> Option<SocketAddr> {
+pub(super) fn try_decode(bytes: &[u8]) -> Option<SocketAddr> {
     let family = u16::from_le_bytes(field(bytes, 0)?);
     let port = u16::from_be_bytes(field(bytes, 2)?);
     if family == AF_INET as u16 {

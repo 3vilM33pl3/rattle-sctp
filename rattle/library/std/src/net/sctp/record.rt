@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Record boundaries and notifications, RFC 6458 §§5.2 and 6.
+//! Linux returns notification fields in native byte order.
+
+use crate::io::{self, Error, ErrorKind, IoSliceMut};
+use crate::net::encoding::try_decode;
+use crate::net::socket::Socket;
+use crate::net::SocketAddr;
+
+#[derive(Clone, Copy)]
+pub struct SctpReceiveFlags {
+    pub end_of_record: bool,
+    pub truncated: bool,
+    pub control_truncated: bool,
+    /// Remains set even for a partial notification with no decoded header.
+    pub notification: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct SctpReceive {
+    pub len: usize,
+    pub flags: SctpReceiveFlags,
+    pub notification: Option<SctpNotification>,
+}
+
+#[derive(Clone, Copy)]
+pub struct SctpReceiveFrom {
+    pub receive: SctpReceive,
+    pub peer_addr: Option<SocketAddr>,
+}
+
+#[derive(Clone, Copy)]
+pub enum SctpNotification {
+    AssociationChange { assoc_id: i32, state: u16, error: u16, outbound_streams: u16, inbound_streams: u16 },
+    PeerAddressChange { assoc_id: i32, address: SocketAddr, state: u32, error: u32 },
+    Shutdown { assoc_id: i32 },
+    PartialDelivery { assoc_id: i32, indication: u32 },
+    Adaptation { assoc_id: i32, indication: u32 },
+    SenderDry { assoc_id: i32 },
+    StreamChange { assoc_id: i32, flags: u16, inbound_streams: u16, outbound_streams: u16 },
+    Other { kind: u16, flags: u16 },
+}
+
+// RFC 6458 §6.1. Never examine bytes beyond the record fragment delivered.
+fn field<const N: usize>(bytes: &[u8], offset: usize) -> Option<[u8; N]> {
+    Some(*bytes.get(offset..)?.first_chunk::<N>()?)
+}
+
+impl SctpNotification {
+    /// Decode one complete Linux notification, excluding any unused receive space.
+    #[partial]
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let kind = u16::from_le_bytes(field(bytes, 0)?);
+        let flags = u16::from_le_bytes(field(bytes, 2)?);
+        let length = u32::from_le_bytes(field(bytes, 4)?) as usize;
+        if length != bytes.len() || kind < 0x8000 {
+            return None;
+        }
+        Some(match kind {
+            0x8001 => Self::AssociationChange {
+                state: u16::from_le_bytes(field(bytes, 8)?),
+                error: u16::from_le_bytes(field(bytes, 10)?),
+                outbound_streams: u16::from_le_bytes(field(bytes, 12)?),
+                inbound_streams: u16::from_le_bytes(field(bytes, 14)?),
+                assoc_id: i32::from_le_bytes(field(bytes, 16)?),
+            },
+            0x8002 => Self::PeerAddressChange {
+                address: try_decode(bytes.get(8..136)?)?,
+                state: u32::from_le_bytes(field(bytes, 136)?),
+                error: u32::from_le_bytes(field(bytes, 140)?),
+                assoc_id: i32::from_le_bytes(field(bytes, 144)?),
+            },
+            0x8005 => Self::Shutdown { assoc_id: i32::from_le_bytes(field(bytes, 8)?) },
+            0x8006 => Self::PartialDelivery {
+                indication: u32::from_le_bytes(field(bytes, 8)?),
+                assoc_id: i32::from_le_bytes(field(bytes, 12)?),
+            },
+            0x8007 => Self::Adaptation {
+                indication: u32::from_be_bytes(field(bytes, 8)?),
+                assoc_id: i32::from_le_bytes(field(bytes, 12)?),
+            },
+            0x8009 => Self::SenderDry { assoc_id: i32::from_le_bytes(field(bytes, 8)?) },
+            0x800c => Self::StreamChange {
+                flags,
+                assoc_id: i32::from_le_bytes(field(bytes, 8)?),
+                inbound_streams: u16::from_le_bytes(field(bytes, 12)?),
+                outbound_streams: u16::from_le_bytes(field(bytes, 14)?),
+            },
+            _ => Self::Other { kind, flags },
+        })
+    }
+}
+
+// RFC 6458 §§3.1.4 and 6. Linux MSG_EOR, MSG_TRUNC, MSG_CTRUNC, MSG_NOTIFICATION.
+#[total]
+fn flags(bits: usize) -> SctpReceiveFlags
+    ensures eor { result.end_of_record ≡ not (eqb (bit_and bits 128) 0) }
+    ensures payload { result.truncated ≡ not (eqb (bit_and bits 32) 0) }
+    ensures control { result.control_truncated ≡ not (eqb (bit_and bits 8) 0) }
+    ensures event { result.notification ≡ not (eqb (bit_and bits 32768) 0) }
+{
+    SctpReceiveFlags {
+        end_of_record: (bits & 128) != 0,
+        truncated: (bits & 32) != 0,
+        control_truncated: (bits & 8) != 0,
+        notification: (bits & 32768) != 0,
+    }
+}
+
+#[partial]
+#[unconfined]
+pub(super) fn receive(socket: &Socket, buffer: &mut [u8], want_peer: bool) -> io::Result<SctpReceiveFrom> {
+    if buffer.is_empty() {
+        return Err(Error::from(ErrorKind::InvalidInput));
+    }
+    let mut address = [0; 128];
+    let got = {
+        let mut buffers = [IoSliceMut::new(buffer)];
+        io::receive_message(socket.0.descriptor, &mut buffers, &mut address, 0)?
+    };
+    let peer_addr = if want_peer && got.address_size != 0 {
+        let bytes = address.get(..got.address_size).ok_or(Error::from(ErrorKind::InvalidData))?;
+        Some(try_decode(bytes).ok_or(Error::from(ErrorKind::InvalidData))?)
+    } else {
+        None
+    };
+    let flags = flags(got.flags);
+    let notification = if flags.notification && flags.end_of_record && !flags.truncated {
+        let bytes = buffer.get(..got.count).ok_or(Error::from(ErrorKind::InvalidData))?;
+        SctpNotification::parse(bytes)
+    } else {
+        None
+    };
+    Ok(SctpReceiveFrom {
+        peer_addr,
+        receive: SctpReceive { len: got.count, flags, notification },
+    })
+}
