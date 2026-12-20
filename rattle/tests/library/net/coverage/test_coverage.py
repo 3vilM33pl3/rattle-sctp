@@ -23,6 +23,17 @@ class Coverage(unittest.TestCase):
             ("123/3.2/03", "9", "MAY"), ("123/3.3/01", "11", "OPTIONAL"),
         ])
 
+    def test_catalogue_requires_live_evidence(self):
+        text = check.GUIDE.read_text()
+        self.assertGreater(check.check_catalogue(text), 0)
+        row = next(line for line in text.splitlines() if "[`cookie_binding`]" in line)
+        for replacement, message in [
+                ("", "missing catalogue entry"),
+                (row.replace("#L", "#L9999"), "stale catalogue link"),
+                (row.replace("https:", "absent:"), "RFC anchor")]:
+            with self.assertRaisesRegex(ValueError, message):
+                check.check_catalogue(text.replace(row, replacement))
+
     def test_index_and_duplicate_id(self):
         check.check_index(self.rows)
         self.rows.pop("9260/6.3.1/04")

@@ -13,6 +13,7 @@ from collections import Counter
 from pathlib import Path
 
 from inventory import SOURCES, inventory
+from catalogue import GUIDE, check_catalogue
 
 ROOT = Path(__file__).resolve().parents[5]
 MATRIX = Path(__file__).with_name("requirements.csv").resolve()
@@ -138,6 +139,7 @@ def main():
     rows = read_matrix(MATRIX.read_text())
     check_index(rows, args.sources)
     check_evidence(rows)
+    print(f"Proof catalogue: {check_catalogue(GUIDE.read_text())} source links checked")
     if args.base:
         compare(baseline(args.base), rows)
     for number in SOURCES:
