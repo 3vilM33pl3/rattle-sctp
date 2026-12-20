@@ -79,3 +79,19 @@ fn peer_close_and_crossing_shutdowns() {
     assert_eq!(transition(sent, SHUTDOWN, false), ack);
     assert_eq!(transition(ack, SHUTDOWN_ACK, false), CLOSED);
 }
+
+#[test]
+fn chronological_history() {
+    let history = [
+        (OPEN, false), (TIMEOUT, false), (COOKIE_ACK, false),
+        (INIT_ACK, false), (TIMEOUT, false), (COOKIE_ACK, false),
+        (CLOSE, true), (DRAINED, false), (SHUTDOWN_ACK, false),
+    ];
+    assert_eq!(execute(&[]), CLOSED);
+    assert_eq!(execute(&history[..3]), COOKIE_WAIT);
+    assert_eq!(execute(&history[..5]), COOKIE_ECHOED);
+    assert_eq!(execute(&history[..6]), ESTABLISHED);
+    assert_eq!(execute(&history[..7]), SHUTDOWN_PENDING);
+    assert_eq!(execute(&history[..8]), SHUTDOWN_SENT);
+    assert_eq!(execute(&history), CLOSED);
+}

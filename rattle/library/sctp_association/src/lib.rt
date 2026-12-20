@@ -157,3 +157,19 @@ pub fn retransmit(state: u8) -> u8
     if state == SHUTDOWN_ACK_SENT { return 8; }
     NO_CHUNK
 }
+
+/// Audit a chronological trace from CLOSED. The handshake witness in the
+/// contract applies to every prefix by calling this function on that prefix.
+/// Each entry holds a validated event and the outstanding-DATA flag.
+#[total]
+pub fn execute(events: &[(u8, bool)]) -> u8
+    ensures refinement { result ≡ specs.run 0 events.now }
+    ensures range { result ≤ 7 }
+    ensures confirmed { 3 ≤ result → specs.Handshake (specs.history [] events.now) }
+{
+    let mut state = CLOSED;
+    for &entry in events {
+        state = transition(state, entry.0, entry.1);
+    }
+    state
+}

@@ -1,0 +1,12 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.sctp_association.crate.given use execute-given
+from Rattle.sctp_association.specs use run
+from std.Path use ◌≡◌
+
+abbrev pub execute {𝓁} : execute-given {𝓁, _}
+execute = record {
+    loop-entry = λ now. run now.state now.entry-iterator ≡ run 0 now.events.now;
+}

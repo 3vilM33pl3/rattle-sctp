@@ -202,3 +202,25 @@ pub shutdown_progress : (drain reply : List Bool) →
     step (delay (step (delay (step 3 6 true) drain) 7 false) reply) 9 false ≡ 0
 shutdown_progress drain reply =
     rw (delay_preserves (step 3 6 true) drain, delay_preserves (step 4 7 false) reply) refl
+
+-- An executable consumes events oldest first. Relate the forward fold to
+-- the history presentation used in the induction above, without imposing
+-- a length limit or requiring a bounded model checker.
+abbrev pub run : ℕ → Trace → ℕ
+run s [] = s
+run s (x ∷ future) = run (step s x.0 x.1) future
+
+abbrev pub history : Trace → Trace → Trace
+history past [] = past
+history past (x ∷ future) = history (x ∷ past) future
+
+pub forward_agrees : (past future : Trace) →
+    run (replay past) future ≡ replay (history past future)
+forward_agrees past [] = refl
+forward_agrees past (x ∷ future) = forward_agrees (x ∷ past) future
+
+pub forward_range : (xs : Trace) → run 0 xs ≤ 7
+forward_range xs = rw (forward_agrees [] xs) (handshake_invariant (history [] xs)).range
+
+pub forward_confirmed : (xs : Trace) → 3 ≤ run 0 xs → Handshake (history [] xs)
+forward_confirmed xs = rw (forward_agrees [] xs) (handshake_invariant (history [] xs)).confirmed
