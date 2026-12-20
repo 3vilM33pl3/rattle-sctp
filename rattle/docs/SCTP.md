@@ -1,6 +1,6 @@
 # SCTP in this Rattle fork
 
-This is an experimental SCTP slice for x86-64 Linux. It has two layers:
+This is experimental SCTP support for x86-64 Linux. It has two layers:
 
 * [`library/sctp`](../library/sctp) contains wire-format helpers and associated contracts from [RFC 9260](https://www.rfc-editor.org/rfc/rfc9260): header and chunk parsing, DATA flags, serial-number helpers, and CRC32C packet checksums.
 * [`library/std/src/net/sctp.rt`](../library/std/src/net/sctp.rt) and its `sctp/` modules expose native Linux one-to-one and one-to-many endpoints, record boundaries, notifications, multihoming, and selected socket options from [RFC 6458](https://www.rfc-editor.org/rfc/rfc6458). The SCTP state machine, congestion control, retransmission, and association management remain in the Linux kernel.
@@ -39,6 +39,14 @@ tests/library/net/sctp_interop/run.sh \
 
 The fixture exchanges data on stream 1, checks the PPID `0x01020304`, and sends a reply in the opposite direction. It needs a Linux kernel with SCTP enabled and the rust-sctp stage-1 compiler and libraries available.
 
+For explicit UDP encapsulation, [`set_remote_udp_encaps_port`](../library/std/src/net/sctp/options.rt) follows [RFC 6951](https://www.rfc-editor.org/rfc/rfc6951). Run the dedicated fixture from `rattle/`:
+
+```sh
+tests/library/net/sctp_udp/run.sh
+```
+
+This fixture requires a new Linux user and network namespace. The script brings up loopback and configures Linux's SCTP UDP listener inside that namespace; the namespace prevents it from changing the host's listener. It observes both IPv4 and IPv6 UDP-encapsulated DATA and rejects a native, unencapsulated fallback.
+
 The wire-model check is separate from the kernel-backed implementation tests. From `rattle/`, check the AnTT specifications directly with:
 
 ```sh
@@ -76,7 +84,7 @@ This is not a complete SCTP protocol implementation or a full protocol proof. Th
 
 In particular:
 
-* Linux SCTP is a hard dependency. There is no UDP fallback and no user-space SCTP implementation in this fork.
+* Linux SCTP is a hard dependency. UDP encapsulation is opt-in through RFC 6951; there is no automatic user-space fallback and no user-space SCTP implementation in this fork.
 * The receive path currently does not expose SCTP receive control messages (including `SCTP_RCVINFO`), and the public send path has no per-send ancillary-info API; use endpoint defaults where supported.
 * Requesting data-I/O metadata can therefore make Linux set `MSG_CTRUNC`; the receive API exposes the control-truncated flag but cannot recover the omitted cmsg.
 * The exposed options are a selected Linux/RFC 6458 surface, plus partial-reliability policies from [RFC 3758](https://www.rfc-editor.org/rfc/rfc3758) and [RFC 7496](https://www.rfc-editor.org/rfc/rfc7496), stream scheduling from [RFC 8260](https://www.rfc-editor.org/rfc/rfc8260), and AUTH key setup from [RFC 4895](https://www.rfc-editor.org/rfc/rfc4895). Unsupported options and platform variants are outside this slice.

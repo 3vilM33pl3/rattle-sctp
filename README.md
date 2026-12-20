@@ -5,6 +5,8 @@ Research preview. Not maintained and not accepting contributions.
 > [!WARNING]
 > Rattle is not security audited, so it should not be used for deployment or verification of untrusted or malicious code.
 
+This fork also contains experimental, Linux-kernel-backed SCTP support; see the [SCTP notes](rattle/docs/SCTP.md) for its scope, assumptions, bootstrap, and tests.
+
 Rattle is a Rust-like, dependently-typed language with the following goals:
 
 - **Correctness**: Rattle enables end-to-end verification of general-purpose programs, all the way down to their executable's bytes running on the target processor. It includes memory safety by default but scales up to functional correctness proofs of large systems, and it clearly states its assumptions on its environment.
@@ -20,8 +22,6 @@ This repository contains several major artifacts:
 | [`rattle/`](rattle/README.md) | The Rattle language: its compiler, program logic, standard library and examples |
 | [`antt/`](antt/README.md) | AnTT, the dependent type theory and proof assistant in which contracts and proofs are written |
 | [`x86-model/`](x86-model/README.md) | A formal model of x86 processors and Linux processes, in both Lean and AnTT |
-
-This fork also contains an experimental, Linux-kernel-backed SCTP slice; see the [SCTP notes](rattle/docs/SCTP.md) for its scope, assumptions, bootstrap, and tests.
 
 ## Overview
 
