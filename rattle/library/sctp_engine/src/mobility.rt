@@ -18,3 +18,31 @@ pub(super) fn port_change(enabled: bool, unique: bool, phase: u8, valid: bool,
 {
     enabled && unique && phase >= 1 && phase <= 7 && valid && tag == local && tag != 0 && port != 0
 }
+
+/// RFC 5061 §5.2 E2–E5. Exactly one serial can change the address set.
+/// 1 applies, 2 replays the previous response, 0 ignores everything else.
+#[total]
+pub(super) fn request_action(authenticated: bool, expected: u32, incoming: u32, cached: bool) -> u8
+    ensures apply { result ≡ 1 → (authenticated ≡ true) × (incoming ≡ expected) }
+    ensures replay { result ≡ 2 → (authenticated ≡ true) × (cached ≡ true) × (incoming ≢ expected) }
+    ensures progress { authenticated ≡ true → incoming ≡ expected → result ≡ 1 }
+    ensures reject { authenticated ≡ false → result ≡ 0 }
+{
+    if !authenticated { return 0; }
+    if incoming == expected { return 1; }
+    if cached { return 2; }
+    0
+}
+
+/// RFC 5061 §5.3 F5–F8. Error causes are returned in the ASCONF-ACK.
+#[total]
+pub(super) fn deletion(remaining: usize, source: bool) -> u16
+    ensures safe { result ≡ 0 → (0 < remaining) × (source ≡ false) }
+    ensures last { remaining ≡ 0 → result ≡ 160 }
+    ensures origin { 0 < remaining → source ≡ true → result ≡ 162 }
+    ensures allowed { 0 < remaining → source ≡ false → result ≡ 0 }
+{
+    if remaining == 0 { return 160; }
+    if source { return 162; }
+    0
+}

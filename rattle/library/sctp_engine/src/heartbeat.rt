@@ -39,11 +39,17 @@ impl Monitor {
 impl Endpoint {
     pub fn primary(&self) -> u16 { self.primary }
 
+    pub(super) fn present(&self, path: u16) -> bool {
+        (path as usize) < self.paths.len() && self.retired & (1 << path) == 0
+    }
+
     pub fn path_active(&self, path: u16) -> bool {
+        if !self.present(path) { return false; }
         self.paths.get(path as usize).map_or(false,|p| p.watch.health.active())
     }
 
     pub fn path_confirmed(&self, path: u16) -> bool {
+        if !self.present(path) { return false; }
         self.paths.get(path as usize).map_or(false,|p| p.watch.health.confirmed())
     }
 
@@ -98,7 +104,7 @@ impl Endpoint {
     }
 
     pub(super) fn blocked(&self) -> u32 {
-        let mut mask = 0;
+        let mut mask = self.retired;
         for i in 0..self.paths.len() {
             if !self.paths[i].watch.health.active() { mask |= 1 << i; }
         }
@@ -136,7 +142,7 @@ impl Endpoint {
     /// the idle timer, and cannot replace an unanswered challenge.
     pub fn heartbeat(&mut self, path: u16, now: u64) -> bool {
         if !policy::monitoring(self.state()) || self.outbox.len() >= 64
-            || path as usize >= self.paths.len() || self.probe_serial == u64::MAX { return false; }
+            || !self.present(path) || self.probe_serial == u64::MAX { return false; }
         let p = &self.paths[path as usize];
         if p.watch.pending.is_some() { return false; }
         let deadline = now.saturating_add(p.rto as u64);
@@ -213,6 +219,7 @@ impl Endpoint {
         // elapsed, even if the first expiration forces an immediate failover.
         let current = self.path;
         for i in 0..self.paths.len() {
+            if !self.present(i as u16) { continue; }
             let w = &self.paths[i].watch;
             if w.pending.as_ref().map_or(false,|probe| now >= probe.deadline) {
                 let charge = sctp_path::counts_against_association(w.health.confirmed(),current as usize == i);
@@ -225,6 +232,7 @@ impl Endpoint {
         let count = self.paths.len();
         for offset in 0..count {
             let i = (self.probe_cursor as usize + offset) % count;
+            if !self.present(i as u16) { continue; }
             let p = &self.paths[i];
             if p.watch.pending.is_some() || p.t3.is_some() || now < p.watch.due { continue; }
             let rto = p.rto;
