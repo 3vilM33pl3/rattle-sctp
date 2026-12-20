@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+# Requires Linux SCTP and private loopback, so run it by name.
+program_test(
+    name = "sctp_options",
+    interpret = False,
+    loopback = True,
+    deps = ["//library/std"],
+)

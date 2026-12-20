@@ -3,6 +3,8 @@
 //! Native SCTP socket options (RFC 6458). Association zero selects the stream's
 //! association or the defaults for future associations on a one-to-many socket.
 
+#![dialect(Rattle)]
+
 mod encoding;
 
 use super::{SctpListener, SctpSocket, SctpStream};
@@ -27,7 +29,7 @@ pub struct SctpInitOptions {
 pub struct SctpSendInfo {
     pub stream: u16,
     pub flags: u16,
-    /// Host-order payload protocol identifier. The socket API transmits its bytes unchanged.
+    /// Host-order identifier. We convert it to network order before passing it to Linux.
     pub ppid: u32,
     pub context: u32,
     pub assoc_id: i32,
@@ -85,7 +87,7 @@ pub struct SctpEventMask {
     pub stream_reset: bool,
 }
 
-/// RFC 4895 shared key. Its contents are deliberately omitted from debug output.
+/// RFC 4895 shared key. This type deliberately has no Debug implementation.
 #[derive(Drop)]
 pub struct SctpAuthKey {
     pub assoc_id: i32,
@@ -192,7 +194,7 @@ macro_rules! endpoint_options {
             #[unconfined]
             pub fn subscribe_events(&self, mask: SctpEventMask) -> io::Result<()> {
                 let fd = self.0.0.descriptor;
-                let events = [
+                let events: [(u16, bool); 10] = [
                     (0x8001, mask.association),
                     (0x8002, mask.address),
                     (0x8003, mask.send_failure),
@@ -204,7 +206,7 @@ macro_rules! endpoint_options {
                     (0x8009, mask.sender_dry),
                     (0x800a, mask.stream_reset),
                 ];
-                for &(kind, on) in &events {
+                for &(kind, on) in &events[..] {
                     done(linux::setsockopt_sctp_event(fd, SCTP, 127, Some(&encoding::event(kind, on)), 8))?;
                 }
                 let flag = [mask.data_io as u8, 0, 0, 0];
@@ -334,13 +336,14 @@ impl SctpStream {
         if streams.len() > 65535 {
             return Err(Error::from(ErrorKind::InvalidInput));
         }
-        let mut bytes = Vec::with_capacity(8 + streams.len() * 2);
+        let expected = 8 + streams.len() * 2;
+        let mut bytes = Vec::with_capacity(expected);
         bytes.extend_from_slice(&encoding::pair(0, flags, streams.len() as u16));
         for &stream in streams {
             bytes.extend_from_slice(&stream.to_le_bytes());
         }
         let size = bytes.len();
-        if size < 8 || size > 131078 {
+        if size != expected {
             return Err(Error::from(ErrorKind::InvalidInput));
         }
         done(linux::setsockopt_sctp_reset_streams(self.0.0.descriptor, SCTP, 119, Some(bytes.as_slice()), size as u32))
@@ -380,12 +383,13 @@ impl SctpStream {
         bytes.extend_from_slice(&encoding::pair(key.assoc_id, key.key_id, len as u16));
         bytes.extend_from_slice(key.secret.as_slice());
         let size = bytes.len();
-        if size != 8 + len {
-            return Err(Error::from(ErrorKind::InvalidInput));
-        }
-        let answer = linux::setsockopt_sctp_auth_key(self.0.0.descriptor, SCTP, 23, Some(bytes.as_slice()), size as u32);
+        let result = if size == 8 + len {
+            done(linux::setsockopt_sctp_auth_key(self.0.0.descriptor, SCTP, 23, Some(bytes.as_slice()), size as u32))
+        } else {
+            Err(Error::from(ErrorKind::InvalidInput))
+        };
         bytes.as_mut_slice().fill(0);
-        done(answer)
+        result
     }
 
     #[partial]
