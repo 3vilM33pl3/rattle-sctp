@@ -6,7 +6,7 @@ use super::packet::{chunk, data, put16, put32};
 
 pub(super) struct Path {
     pub rto: u32,
-    srtt: u32,
+    pub(super) srtt: u32,
     variance: u32,
     pub(super) cwnd: u32,
     threshold: u32,

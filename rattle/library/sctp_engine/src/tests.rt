@@ -261,6 +261,7 @@ fn reopened_window_does_not_make_retransmitted_probe_an_rtt_sample() {
     assert!(a.retries == 0 && a.busy());
     b.input(&retry.bytes,0,2008);
     deliver(&mut b,&mut a,2009);
+    assert_eq!(a.association_errors,0);
     assert!(!a.busy() && a.paths[0].rto == 2000);
     // A fresh, unambiguous DATA round can update RTO again.
     assert!(a.send(2010,1,7,false,None,b"y"));
@@ -551,6 +552,7 @@ fn only_a_fresh_path_bound_echo_confirms() {
     a.input(&retry.bytes,1,1012);
     let fresh = a.take_packet().unwrap();
     b.input(&fresh.bytes,1,1013);
+    assert_eq!(b.paths[1].srtt,3);
     assert!(b.path_active(1) && b.path_errors(1) == Some(0));
     assert!(b.take_path_event().unwrap().path == 1);
     b.input(&fresh.bytes,1,1014);
@@ -604,10 +606,12 @@ fn no_active_path_preserves_data_until_an_echo() {
     assert!(a.heartbeat(1,2007));
     deliver(&mut a,&mut b,2008);
     deliver(&mut b,&mut a,2009);
+    assert_eq!(a.association_errors,1);
     let retry = a.take_packet().unwrap();
     assert!(retry.path == 1 && retry.bytes == original.bytes);
     b.input(&retry.bytes,1,2010);
     deliver(&mut b,&mut a,2011);
+    assert_eq!(a.association_errors,0);
     assert!(!a.busy() && b.pop().unwrap().payload.as_slice() == b"held");
 }
 
@@ -630,4 +634,53 @@ fn advertised_paths_exclude_wildcard_multicast_and_mapped_addresses() {
     assert!(ack.bytes[112..120] == [0,5,0,8,127,0,0,3]);
     a.input(&ack.bytes,0,2);
     assert!(a.state() == state::COOKIE_ECHOED);
+}
+
+#[test]
+fn verification_bursts_rotate_and_encode_identity() {
+    let mut a = Endpoint::seeded(100,200,4,4,11,0xffffffff,[8;32]);
+    let mut b = Endpoint::seeded(200,100,3,4,22,27,[9;32]);
+    assert!(a.open(0));
+    deliver(&mut a,&mut b,1);
+    deliver(&mut b,&mut a,2);
+    deliver(&mut a,&mut b,3);
+    deliver(&mut b,&mut a,4);
+    // Disabling idle traffic does not waive the initial verification.
+    assert!(b.set_heartbeat(2,None,4));
+    for path in 1..4 {
+        let now = 5 + (path as u64 - 1)*1000;
+        b.tick(now);
+        let d = b.take_packet().unwrap();
+        assert!(d.path == path && d.bytes[12] == 4 && d.bytes.len() == 48);
+        assert!(short(&d.bytes,20) == path && short(&d.bytes,22) == 0);
+        assert!(word(&d.bytes,24) == 0 && word(&d.bytes,28) == now as u32);
+        assert!(d.bytes[32..48] != [0;16] && b.take_packet().is_none());
+        a.input(&d.bytes,path,now+1);
+        deliver(&mut a,&mut b,now+2);
+        assert!(b.path_active(path) && b.take_path_event().unwrap().path == path);
+        b.tick(now+999);
+        assert!(b.take_packet().is_none());
+    }
+    assert!(b.association_errors == 0 && b.blocked() == 0);
+}
+
+#[test]
+fn heartbeat_exhaustion_and_disabled_idle_monitoring() {
+    let (mut a,_) = connected();
+    a.tick(90000);
+    assert!(a.take_packet().is_none());
+    let mut now = 90001;
+    for i in 0..11 {
+        let path = a.path();
+        assert_eq!(path, if i < 6 { 0 } else { 1 });
+        let rto = a.paths[path as usize].rto;
+        assert!(a.heartbeat(path,now));
+        assert_eq!(a.take_packet().unwrap().path,path);
+        now += rto as u64;
+        a.tick(now);
+        assert_eq!(a.association_errors,i+1);
+        assert_eq!(a.failed(),i == 10);
+    }
+    assert!(a.finished() && !a.heartbeat(1,now));
+    assert!(!a.send(now,0,7,false,None,b"closed"));
 }
