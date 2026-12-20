@@ -17,6 +17,7 @@ The native socket API adapts [3vilM33pl3/rust-sctp at `b81351507`](https://githu
 | [Packet tests](../library/sctp_engine/src/tests.rt) | User-space engine, in-memory datagrams | Rattle user-space engine |
 | [UDP loopback](../tests/library/net/sctp_engine_udp.rt) | User-space engine over ordinary UDP | Rattle user-space engine |
 | [Two isolated links](SCTP_ENGINE.md#test-failover-on-two-isolated-links) | User-space engine over UDP, primary link taken down and restored | Separate Rattle process in a second network namespace |
+| [UDP port rebinding through Linux NAT](SCTP_MOBILITY.md#test-rebinding-through-linux-nat) | User-space engine behind an isolated nftables router | Separate Rattle process in a third network namespace |
 | [Failover and 16 KiB loss recovery](SCTP_ENGINE.md#test-loss-recovery-against-linux-sctp) | User-space engine over ordinary UDP | Rust and Go servers, both using Linux SCTP with UDP encapsulation |
 | [Native interoperation](../tests/library/net/sctp_interop/run.sh) | Native Linux SCTP socket | Rust server using Linux SCTP |
 
@@ -64,11 +65,16 @@ The unified entry point requires Python 3.9 or newer for the [RFC matrix check](
 ```sh
 tests/library/net/check-sctp.sh
 tests/library/net/check-sctp.sh --udp
+tests/library/net/check-sctp.sh --nat
 tests/library/net/check-sctp.sh --rust-stage1 /path/to/rust-sctp/build/host/stage1
 tests/library/net/check-sctp.sh --udp --rust-stage1 /path/to/rust-sctp/build/host/stage1 --go-root /path/to/go-sctp
 ```
 
-Pass `--udp` to run both the native UDP encapsulation fixture and the [two-link user-space failover test](SCTP_ENGINE.md#test-failover-on-two-isolated-links) in isolated network namespaces. Pass `--rust-stage1 PATH` to build and run the native Rust interoperation peer with `PATH/bin/rustc`. Supplying both `--rust-stage1` and `--go-root` adds [failover and 16 KiB loss recovery](SCTP_ENGINE.md#test-loss-recovery-against-linux-sctp) against the Rust and Go peers.
+Use either `--udp` or `--nat` independently, or combine them in one run.
+
+* `--udp` runs the native UDP encapsulation fixture and the [two-link user-space failover test](SCTP_ENGINE.md#test-failover-on-two-isolated-links) in isolated network namespaces.
+* `--nat` exercises [a UDP port change through a Linux nftables router](SCTP_MOBILITY.md#test-rebinding-through-linux-nat). To run just this check, use `tests/library/net/sctp_nat/run.sh`.
+* `--rust-stage1 PATH` builds and runs the native Rust interoperation peer with `PATH/bin/rustc`. Supplying both `--rust-stage1` and `--go-root` adds [failover and 16 KiB loss recovery](SCTP_ENGINE.md#test-loss-recovery-against-linux-sctp) against the Rust and Go peers.
 
 The entry point uses Bazel's `--define checked=off` for local checking and `--nocache_test_results` to rerun the test actions.
 
@@ -106,6 +112,8 @@ These commands check each `specs/` directory. Run the Bazel build to check the R
 ## Proof to RFC map
 
 The [machine-readable matrix](../tests/library/net/coverage/requirements.csv) indexes requirement keywords in RFCs 3758, 4895, 5061, 6525, 6951 and 9260. The [inventory guide](../tests/library/net/coverage/README.md) explains how to reproduce it from the RFC Editor texts. For each mapped occurrence, read the scope before following its implementation, test and optional proof links. A single requirement can span several occurrences. Row counts alone cannot establish conformance.
+
+The [offline checker](../tests/library/net/coverage/check.py) also runs the [proof catalogue audit](../tests/library/net/coverage/catalogue.py) automatically. The [catalogue](SCTP_PROOFS.md) currently covers 293 symbols across the SCTP libraries, including 151 total functions and 142 named theorems. The audit checks each source link against the declaration's file, name and line number. Each row needs an explanation and an RFC section or appendix anchor. The audit checks the link format offline. It cannot establish that a theorem proves the cited requirement.
 
 From `rattle/`, run the offline reference check with Python 3. Supply a baseline commit with `--base` to detect removed entries, downgraded coverage and missing proof links. The [CI workflow](../../.github/workflows/sctp-coverage.yml) checks the inventory, verifies evidence references and runs AnTT on the SCTP specifications. Use the local build and tests above to check executable contracts and exercise packet handling.
 

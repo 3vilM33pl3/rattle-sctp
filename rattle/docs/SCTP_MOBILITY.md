@@ -20,6 +20,27 @@ Suppose path 0 sends to `192.0.2.7:45000` and a packet arrives from `192.0.2.7:4
 
 **Pin ports with `set_rebinding(false)`** where a port change should require operator action. This setting is independent of ASCONF. Ordinary DATA can refresh a mapping even when ASCONF is enabled. A verification tag and CRC provide no cryptographic evidence of peer identity.
 
+### Test rebinding through Linux NAT
+
+After [bootstrapping Rattle](SCTP.md#bootstrap-from-scratch), run the [NAT fixture](../tests/library/net/sctp_nat/run.sh) from `rattle/`. To include it in the [full suite](SCTP.md#tests), pass `--nat` to `tests/library/net/check-sctp.sh`.
+
+```sh
+tests/library/net/sctp_nat/run.sh
+```
+
+Use a Linux host with user and network namespaces, virtual Ethernet pairs, nftables support for source NAT and connection tracking zones, and the `nft`, `ip`, `unshare`, `nsenter` and `timeout` commands. The script creates three network namespaces for a client, router and server. All interface, route, forwarding and firewall changes stay inside them. The [two Rattle processes](../tests/library/net/sctp_nat/src/main.rt) use ordinary UDP sockets and need no kernel SCTP listener.
+
+The client keeps the same socket at `192.0.2.1:9899` and the same association to `198.51.100.2:9899`. The router applies stateful source NAT (SNAT) to change the port seen by the server.
+
+| Ordered record on stream 1 | Bytes echoed | Router connection tracking zone | Server's `peer_addr(0)` |
+|---|---|---|---|
+| 0 | 96 | 1 | `198.51.100.1:40001` |
+| 1 | 4,097 | 2 | `198.51.100.1:40002` |
+
+After the first echo, the client pauses. The router switches both directions to a fresh conntrack zone and drops replies to the old port. This forces a new mapping even if Linux still remembers the first one. The second echo tests whether the server learned where to send replies. Look for both translated addresses in the server log and `shutdown complete` from each process. The fixture also checks payloads, stream sequence numbers and payload protocol IDs in both directions.
+
+This test covers IPv4 port rebinding with a known starting mapping. It leaves public address discovery, migration to a different public IP and ASCONF through a translator untested.
+
 ## Opt in before the handshake
 
 ASCONF is **off by default**. Provision the same nonempty secret and nonzero 16-bit key ID on both endpoints through a trusted channel. Call `enable_asconf(id, key)?` once on each fresh association before the active side calls `open()` or the passive side polls. Check the returned boolean. A zero ID, empty key, repeat configuration or late call returns `false`. An entropy read failure propagates as an I/O error. To change keys, establish a fresh association.
@@ -119,6 +140,7 @@ The receiver requires a confirmed ingress path, negotiated support, valid SCTP h
 **Contracts.** The total functions in [`mobility.rt`](../library/sctp_engine/src/mobility.rt) have narrow, checkable guarantees.
 
 * `port_change` returns exactly the conjunction of enabled policy, unique candidate, permitted state, packet validity, matching nonzero tag and nonzero port.
+* `auth_header` accepts exactly when at least 40 bytes are available and the header specifies AUTH (type 15), length 40, the configured nonzero key ID and HMAC-SHA-256 (ID 3). The MAC check follows separately.
 * `request_action` rejects unauthenticated input. An authenticated, expected serial selects processing. Replay requires authenticated input, a cache hit and a different serial.
 * `ack_action` selects completion exactly when the ACK is authenticated, matches the pending serial and passes correlation checks. Its `required_abort` clause covers an authenticated ACK when nothing is pending. If the ACK serial equals the next unsent serial or lies less than half the 32-bit sequence space ahead of it, the decision must be to abort. This is [RFC 5061 §5.3 rule F0](https://www.rfc-editor.org/rfc/rfc5061.html#section-5.3).
 * `cookie_binding` requires a valid MAC, matching signed ports, tag and initial TSN, an in-range original path and a nonfuture issue time for either acceptance or a stale-cookie report. A valid binding expires after 60 seconds.
@@ -135,4 +157,4 @@ bazel test --define checked=off --nocache_test_results \
 
 The [AUTH tests](../library/sctp_engine/src/auth_tests.rt) check independent HMAC vectors, offer negotiation, cookie tampering, mismatched keys and malformed packets. The [UDP fixture](../tests/library/net/sctp_engine_udp.rt) runs two Rattle endpoints. `port_rebinding` checks IPv4 and IPv6, a bad CRC, a wrong tag with a repaired CRC, port pinning and a SACK reaching the new port. `dynamic_addresses` checks IPv4 ADD, tampering, lost ACK, T4 retransmission, cached reply, path confirmation, primary selection, DATA delivery, in-flight DATA and ABORT during deletion, and shutdown.
 
-**Trust and limits.** The contracts assume the caller supplies accurate facts about the socket, packet, authentication, cached serial and address count. Tests exercise how the adapter assembles those facts and updates paths. Neither establishes cryptographic strength, key secrecy, entropy quality, timer progress or delivery across a real NAT. Validate the intended network and peer implementation before relying on mobility. See the [engine proof boundaries](SCTP_ENGINE.md#what-the-proofs-cover).
+**Trust and limits.** The contracts assume the caller supplies accurate facts about the socket, packet, authentication, cached serial and address count. Tests exercise how the adapter assembles those facts and updates paths. The contracts and fixtures give no general guarantee of cryptographic strength, key secrecy, entropy quality, timer progress or delivery through other NAT implementations. Validate the intended network and peer implementation before relying on mobility. See the [engine proof boundaries](SCTP_ENGINE.md#what-the-proofs-cover).
