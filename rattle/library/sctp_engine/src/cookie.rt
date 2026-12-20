@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! RFC 9260 §5.1.3 requires a MAC even when the state cookie is opaque.
-//! Private HMAC-SHA-256 for fixed-size server keys (RFC 2104 §2, RFC 6234).
+//! Private HMAC-SHA-256 for state cookies and SCTP-AUTH (RFC 2104 §2, RFC 6234).
 //! The arithmetic is checked by the dialect. Cryptographic correctness and
 //! timing properties are outside the association proofs.
 
@@ -60,21 +60,28 @@ fn digest(mut input: Vec<u8>) -> [u8; 32] {
     bytes
 }
 
-pub(super) fn mac(key: &[u8; 32], cookie: &[u8]) -> [u8; 32] {
+pub(super) fn mac(key: &[u8], data: &[u8]) -> [u8; 32] {
+    // RFC 2104 §2. SCTP association keys include two 32-byte randoms
+    // as well as their parameter headers and the endpoint pair key.
+    if key.len() > 64 { return mac_block(&digest(key.to_vec()), data); }
+    mac_block(key, data)
+}
+
+fn mac_block(key: &[u8], data: &[u8]) -> [u8; 32] {
     let mut inner = vec![0x36; 64];
     let mut outer = vec![0x5c; 64];
-    for i in 0..32 {
+    for i in 0..key.len() {
         inner[i] ^= key[i];
         outer[i] ^= key[i];
     }
-    inner.extend_from_slice(cookie);
+    inner.extend_from_slice(data);
     outer.extend_from_slice(&digest(inner));
     digest(outer)
 }
 
-pub(super) fn authentic(key: &[u8; 32], cookie: &[u8], tag: &[u8]) -> bool {
+pub(super) fn authentic(key: &[u8], data: &[u8], tag: &[u8]) -> bool {
     if tag.len() != 32 { return false; }
-    let expected = mac(key, cookie);
+    let expected = mac(key, data);
     let mut difference = 0u8;
     for i in 0..32 { difference |= expected[i] ^ tag[i]; }
     difference == 0
@@ -82,10 +89,18 @@ pub(super) fn authentic(key: &[u8; 32], cookie: &[u8], tag: &[u8]) -> bool {
 
 #[test]
 fn rfc4231_case_one() {
-    let mut key = [0; 32];
-    key[..20].copy_from_slice(&[0x0b; 20]);
+    let key = [0x0b; 20];
     assert!(authentic(&key, b"Hi There", &[
         0xb0,0x34,0x4c,0x61,0xd8,0xdb,0x38,0x53,0x5c,0xa8,0xaf,0xce,0xaf,0x0b,0xf1,0x2b,
         0x88,0x1d,0xc2,0x00,0xc9,0x83,0x3d,0xa7,0x26,0xe9,0x37,0x6c,0x2e,0x32,0xcf,0xf7,
+    ]));
+}
+
+#[test]
+fn rfc4231_case_six_long_key() {
+    let data = b"Test Using Larger Than Block-Size Key - Hash Key First";
+    assert!(authentic(&[0xaa; 131], data, &[
+        0x60,0xe4,0x31,0x59,0x1e,0xe0,0xb6,0x7f,0x0d,0x8a,0x26,0xaa,0xcb,0xf5,0xb7,0x7f,
+        0x8e,0x0b,0xc6,0x21,0x37,0x28,0xc5,0x14,0x05,0x46,0x04,0x0f,0x0e,0xe3,0x7f,0x54,
     ]));
 }
