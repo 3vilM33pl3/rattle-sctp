@@ -1,0 +1,5 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌-◌
+
+abbrev pub first-size : ℕ → ℕ → ℕ → ℕ
+first-size index count blocked = count - index

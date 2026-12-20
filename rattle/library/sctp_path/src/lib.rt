@@ -134,3 +134,54 @@ impl Health {
 
 #[cfg(test)]
 mod tests;
+
+#[total]
+fn first(index: u16, count: u16, blocked: u32) -> Option<u16>
+    requires { (index ≤ count) × (count ≤ 16) }
+    ensures selected {
+        (i : ℕ) → result ≡ Some i →
+            (index ≤ i) × (i < count) × (specs.flag blocked i ≡ 0)
+    }
+    ensures earliest {
+        (i j : ℕ) → result ≡ Some i → index ≤ j → j < i → specs.flag blocked j ≡ 1
+    }
+    ensures none {
+        result ≡ None → (j : ℕ) → index ≤ j → j < count → specs.flag blocked j ≡ 1
+    }
+{
+    if index == count { return None; }
+    if (blocked >> index) % 2 == 0 { return Some(index); }
+    first(index + 1, count, blocked)
+}
+
+/// RFC 9260 §§5.4, 6.4, 8.2. Prefer a usable primary for fresh DATA,
+/// then keep the selected alternate. Otherwise use the lowest usable index.
+/// Out-of-range choices are ignored. A set bit forbids normal transmission.
+#[total]
+pub fn preferred(primary: u16, current: u16, count: u16, blocked: u32) -> Option<u16>
+    ensures selected {
+        (i : ℕ) → result ≡ Some i → (count ≤ 16) × (i < count) × (specs.flag blocked i ≡ 0)
+    }
+    ensures primary_ready {
+        count ≤ 16 → primary < count → specs.flag blocked primary ≡ 0 → result ≡ Some primary
+    }
+    ensures stable {
+        count ≤ 16 → (count ≤ primary ⊎ specs.flag blocked primary ≡ 1) →
+            current < count → specs.flag blocked current ≡ 0 → result ≡ Some current
+    }
+    ensures fallback {
+        (i j : ℕ) → result ≡ Some i → i ≢ primary → i ≢ current → j < i → specs.flag blocked j ≡ 1
+    }
+    ensures unavailable {
+        count ≤ 16 → result ≡ None → (i : ℕ) → i < count → specs.flag blocked i ≡ 1
+    }
+    ensures exhausted {
+        ((i : ℕ) → i < count → specs.flag blocked i ≡ 1) → result ≡ None
+    }
+    ensures unsupported { 16 < count → result ≡ None }
+{
+    if count > 16 { return None; }
+    if primary < count && (blocked >> primary) % 2 == 0 { return Some(primary); }
+    if current < count && (blocked >> current) % 2 == 0 { return Some(current); }
+    first(0, count, blocked)
+}

@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- RFC 9260 §§5.4, 8.1–8.3. Confirmation is distinct from reachability.
 -- A path can be idle and unconfirmed, or confirmed and temporarily down.
-from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
 from native.Bool use leb
 from native.Nat use mod-lt
 from std.Bool use Bool, cond, true, false, not, ◌&&◌
@@ -36,3 +36,7 @@ jitter_bounds interval rto random =
     let width = 2 * (rto / 2) + 1 in
     let bound : random % width < width = mod-lt random omega in
     (omega, omega)
+
+-- A set bit denotes an unavailable path (unconfirmed or inactive).
+abbrev pub flag : ℕ → ℕ → ℕ
+flag mask i = (mask / 2 ^ i) % 2
