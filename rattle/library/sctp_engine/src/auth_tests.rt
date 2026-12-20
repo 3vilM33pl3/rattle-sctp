@@ -123,3 +123,41 @@ fn reject_unprotected_modified_and_extra_chunks_even_with_fresh_crc() {
     assert!(a.wrap(&chunks[40..]).is_none());
     assert!(a.wrap(&[7,0,0,8,1,2,3,4]).is_none());
 }
+
+#[test]
+fn cookie_binds_the_peer_offer_and_fallback_keeps_base_association() {
+    use super::Endpoint;
+    use super::packet::ADDIP;
+
+    for mode in 0..3 {
+        let mut a = Endpoint::seeded(5001,5002,2,1,11,90,[7;32]);
+        let mut b = Endpoint::seeded(5002,5001,2,1,22,91,[8;32]);
+        if mode != 1 { assert!(a.auth.configure(7,b"pair",[1;32])); }
+        if mode != 2 { assert!(b.auth.configure(7,b"pair",[2;32])); }
+        assert!(a.open(0));
+        b.input(&a.take_packet().unwrap().bytes,0,1);
+        a.input(&b.take_packet().unwrap().bytes,0,2);
+        let echo = a.take_packet().unwrap();
+        assert_eq!(echo.bytes[12],10);
+        if mode == 0 {
+            let mut forged = echo.bytes[12..].to_vec();
+            // COOKIE-ECHO header + fixed cookie state + RANDOM header.
+            assert_eq!(&forged[48..96], &a.auth.offer()[..]);
+            forged[52] ^= 1;
+            b.input(&packet(5001,5002,22,&forged),0,3);
+            assert!(!b.established() && b.take_packet().is_none());
+        }
+        b.input(&echo.bytes,0,4);
+        a.input(&b.take_packet().unwrap().bytes,0,5);
+        assert!(a.established() && b.established());
+        assert_eq!(a.extensions & ADDIP != 0, mode == 0);
+        assert_eq!(b.extensions & ADDIP != 0, mode == 0);
+        let ack = [128,0,0,8,1,2,3,4];
+        if mode == 0 {
+            let wire = packet(5002,5001,11,&b.auth.wrap(&ack).unwrap());
+            assert_eq!(a.auth.verify(&wire).unwrap(), &ack[..]);
+        } else {
+            assert!(a.auth.wrap(&ack).is_none() && b.auth.wrap(&ack).is_none());
+        }
+    }
+}
