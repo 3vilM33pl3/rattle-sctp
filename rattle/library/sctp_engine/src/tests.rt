@@ -476,3 +476,158 @@ fn ordered_stream_with_loss_and_reordering() {
         }
     }
 }
+
+#[test]
+fn signed_init_path_survives_cross_path_cookie_echo() {
+    let (mut a,mut b) = pair();
+    assert!(a.open(0));
+    assert!(a.path_confirmed(0) && a.path_confirmed(1));
+    deliver(&mut a,&mut b,1);
+    deliver(&mut b,&mut a,2);
+    let echo = a.take_packet().unwrap();
+    let mut forged = echo.bytes[12..].to_vec();
+    forged[47] = 1; // final byte of signed INIT ACK path inside cookie
+    b.input(&packet(100,200,22,&forged),1,3);
+    assert!(!b.established() && b.take_packet().is_none());
+    b.input(&echo.bytes,1,4);
+    let ack = b.take_packet().unwrap();
+    assert!(ack.path == 0 && ack.bytes[12] == 11);
+    a.input(&ack.bytes,0,5);
+    assert!(b.path_active(0) && !b.path_confirmed(1) && !b.set_primary(1));
+    assert!(a.set_primary(1) && a.send(6,0,77,false,None,b"alternate"));
+    deliver(&mut a,&mut b,7);
+    let sack = b.take_packet().unwrap();
+    // No SACKs or DATA may be reflected towards an unconfirmed address.
+    assert!(sack.path == 0 && sack.bytes[12] == 3);
+    a.input(&sack.bytes,0,8);
+    assert!(!a.busy());
+    b.tick(9);
+    let probe = b.take_packet().unwrap();
+    assert!(probe.path == 1 && probe.bytes[12] == 4 && short(&probe.bytes,18) == 32);
+    a.input(&probe.bytes,1,10);
+    deliver(&mut a,&mut b,11);
+    assert!(b.path_confirmed(1) && b.set_primary(1));
+    assert_eq!(b.take_path_event().unwrap().state, super::PathState::Confirmed);
+}
+
+#[test]
+fn echo_is_exact_in_cookie_echoed_and_stops_after_shutdown() {
+    let (mut a,mut b) = pair();
+    a.open(0);
+    deliver(&mut a,&mut b,1);
+    deliver(&mut b,&mut a,2);
+    deliver(&mut a,&mut b,3);
+    assert!(a.state() == state::COOKIE_ECHOED);
+    let body = [0,1,0,7,1,2,3,0,0x80,4,0,5,0x9a];
+    let ping = packet(200,100,11,&chunk(4,0,&body));
+    a.input(&ping,1,4);
+    let ack = a.take_packet().unwrap();
+    assert!(ack.path == 1 && ack.bytes == packet(100,200,22,&chunk(5,0,&body)));
+    deliver(&mut b,&mut a,5);
+    assert!(a.shutdown(6));
+    assert!(a.take_packet().unwrap().bytes[12] == 7);
+    a.input(&ping,1,7);
+    assert!(!a.heartbeat(1,8) && a.take_packet().is_none());
+}
+
+#[test]
+fn only_a_fresh_path_bound_echo_confirms() {
+    let (mut a,mut b) = connected();
+    assert!(b.heartbeat(1,10) && !b.heartbeat(1,10));
+    deliver(&mut b,&mut a,11);
+    let ack = a.take_packet().unwrap();
+    let mut modified = ack.bytes[12..].to_vec();
+    modified[35] ^= 1;
+    b.input(&packet(100,200,22,&modified),1,12);
+    b.input(&ack.bytes,0,13);
+    b.input(&ack.bytes,1,1010); // the half-open deadline has expired
+    assert!(!b.path_confirmed(1) && b.take_path_event().is_none());
+    b.tick(1010);
+    assert!(b.path_errors(1) == Some(1) && b.association_errors == 0);
+    let retry = b.take_packet().unwrap();
+    assert!(retry.path == 1 && retry.bytes[32..48] != ack.bytes[32..48]);
+    b.input(&ack.bytes,1,1011);
+    assert!(!b.path_confirmed(1));
+    a.input(&retry.bytes,1,1012);
+    let fresh = a.take_packet().unwrap();
+    b.input(&fresh.bytes,1,1013);
+    assert!(b.path_active(1) && b.path_errors(1) == Some(0));
+    assert!(b.take_path_event().unwrap().path == 1);
+    b.input(&fresh.bytes,1,1014);
+    assert!(b.take_path_event().is_none());
+}
+
+#[test]
+fn idle_primary_fails_over_then_recovers_once() {
+    let (mut a,mut b) = connected();
+    assert!(a.set_path_limit(0,1));
+    assert!(a.set_heartbeat(0,Some(100),5));
+    a.tick(604);
+    assert!(a.take_packet().is_none());
+    a.tick(1605);
+    assert!(a.take_packet().unwrap().path == 0);
+    a.tick(2605);
+    assert!(a.path_active(0) && a.path_errors(0) == Some(1));
+    assert!(a.heartbeat(0,2606));
+    a.take_packet().unwrap();
+    a.tick(4606);
+    assert!(a.primary() == 0 && a.path() == 1 && !a.path_active(0));
+    let event = a.take_path_event().unwrap();
+    assert!(event.path == 0 && event.state == super::PathState::Inactive);
+    assert!(!a.set_primary(0));
+    // A failed idle probe backs off, yet the failure counter stays frozen.
+    a.tick(10706);
+    assert!(a.take_packet().unwrap().path == 0);
+    a.tick(14706);
+    assert!(a.path_errors(0) == Some(2) && a.association_errors == 2);
+    assert!(a.heartbeat(0,14707));
+    deliver(&mut a,&mut b,14708);
+    deliver(&mut b,&mut a,14709);
+    assert!(a.path() == 0 && a.path_errors(0) == Some(0) && a.association_errors == 0);
+    assert_eq!(a.take_path_event().unwrap().state,super::PathState::Available);
+    assert!(a.take_path_event().is_none());
+}
+
+#[test]
+fn no_active_path_preserves_data_until_an_echo() {
+    let (mut a,mut b) = connected();
+    assert!(a.set_path_limit(0,0) && a.set_path_limit(1,0));
+    assert!(a.heartbeat(1,5));
+    a.take_packet().unwrap();
+    a.tick(1005);
+    assert!(a.association_errors == 0 && !a.path_active(1));
+    assert!(a.send(1006,0,7,false,None,b"held"));
+    let original = a.take_packet().unwrap();
+    a.tick(2006);
+    assert!(!a.path_active(0) && !a.path_active(1));
+    assert!(a.busy() && !a.failed() && a.take_packet().is_none());
+    assert!(a.heartbeat(1,2007));
+    deliver(&mut a,&mut b,2008);
+    deliver(&mut b,&mut a,2009);
+    let retry = a.take_packet().unwrap();
+    assert!(retry.path == 1 && retry.bytes == original.bytes);
+    b.input(&retry.bytes,1,2010);
+    deliver(&mut b,&mut a,2011);
+    assert!(!a.busy() && b.pop().unwrap().payload.as_slice() == b"held");
+}
+
+#[test]
+fn advertised_paths_exclude_wildcard_multicast_and_mapped_addresses() {
+    let (mut a,mut b) = pair();
+    assert!(!a.add_local_address("0.0.0.0".parse().unwrap()));
+    assert!(!a.add_local_address("ff02::1".parse().unwrap()));
+    assert!(!a.add_local_address("::ffff:127.0.0.1".parse().unwrap()));
+    assert!(a.add_local_address("127.0.0.2".parse().unwrap()));
+    assert!(a.add_local_address("::1".parse().unwrap()));
+    assert!(b.add_local_address("127.0.0.3".parse().unwrap()));
+    assert!(a.open(0));
+    assert!(!a.add_local_address("127.0.0.4".parse().unwrap()));
+    let init = a.take_packet().unwrap();
+    assert!(init.bytes[32..40] == [0,5,0,8,127,0,0,2]);
+    assert!(init.bytes[40..44] == [0,6,0,20] && init.bytes[59] == 1);
+    b.input(&init.bytes,0,1);
+    let ack = b.take_packet().unwrap();
+    assert!(ack.bytes[112..120] == [0,5,0,8,127,0,0,3]);
+    a.input(&ack.bytes,0,2);
+    assert!(a.state() == state::COOKIE_ECHOED);
+}
