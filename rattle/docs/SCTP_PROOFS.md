@@ -2,6 +2,8 @@
 
 Start with the [handshake walkthrough](SCTP_HANDSHAKE.md) for a worked example and [instructions to run the checks](SCTP_HANDSHAKE.md#run-the-checks). Use this index to look up the other promises made by the SCTP libraries.
 
+To challenge a result, see [which deliberate mistakes each proof catches](SCTP_ASSURANCE.md#deliberately-break-one-rule), [the independent Lean 4 theorems](SCTP_ASSURANCE.md#prove-the-rule-again-in-lean) and [the comparison with the compiled state machine](SCTP_ASSURANCE.md#compare-the-models-with-the-compiled-implementation). [Four receiver tests](SCTP_ASSURANCE.md#compare-four-receivers) check application behaviour on real sockets.
+
 * A **function** link opens its executable Rattle contract in `.rt`. Read `requires` as a caller obligation and `ensures` as the guarantee. Several clauses on one operation are summarised together.
 * A link marked **proof** opens the statement and argument in `.antt`. Some are small steps used in a larger proof. The mathematical models can assume validated events, available space or eventual replies. A model result applies to code only through a corresponding contract and its assumptions.
 * Section links refer to [RFC 9260](https://www.rfc-editor.org/rfc/rfc9260.html) unless another RFC is named. Links on helper functions and mathematical lemmas identify the rule they support. Choices like a 64-slot window are local implementation limits. For individual requirements, test evidence and gaps, see the [coverage matrix](../tests/library/net/coverage/requirements.csv).

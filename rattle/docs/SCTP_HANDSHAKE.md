@@ -60,6 +60,8 @@ Rattle turns the compiled intermediate form of each function into things that mu
 
 **Try a change on paper.** Suppose the code accepted COOKIE ACK in state 1. On input `(1, 5, false)` it would return 3 where the mathematical rule returns 1. This single counterexample makes the contract impossible to prove. Suppose someone also changed the rule to match. We need a second check independent of the table. That is where the history proof helps.
 
+**Try it with the checker.** The [mutation tests](SCTP_ASSURANCE.md#deliberately-break-one-rule) introduce this error in separate copies of the implementation and the mathematical model. With only the implementation changed, the contract fails. With the model changed, AnTT finds the same state and event in the proof of `established_entry`. The [Lean 4 proof](SCTP_ASSURANCE.md#prove-the-rule-again-in-lean) checks the handshake history independently.
+
 ## Proving that earlier events really occurred
 
 A **trace** is a list of events for one endpoint. Here are the first six events in the executable [`chronological_history` test](../library/sctp_association/src/tests.rt#L84-L97), read from left to right. Every outstanding-data flag is false.
