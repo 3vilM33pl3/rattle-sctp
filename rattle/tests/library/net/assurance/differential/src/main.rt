@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Drive all four receivers with the same Rattle sender and loss schedule.
+//! Only the Rattle receiver uses this program's passive role.
+#![dialect(Rust)]
+
+use sctp_engine::{Endpoint, UdpAssociation};
+use std::io::{self, ErrorKind, Write};
+use std::net::{SocketAddr, UdpSocket};
+use std::time::{Duration, Instant};
+
+const CLIENT: &str = "127.0.0.3:19900";
+const SERVER: &str = "127.0.0.1:9899";
+
+fn receive() -> io::Result<()> {
+    let socket = UdpSocket::bind(SERVER)?;
+    let peer: SocketAddr = CLIENT.parse().unwrap();
+    let mut server = UdpAssociation::new(socket, vec![peer], 29051, 29050, 4)?;
+    println!("ready");
+    io::stdout().flush()?;
+    let mut accepted = false;
+    while !server.endpoint().finished() {
+        server.poll()?;
+        if !accepted && server.endpoint().established() {
+            println!("accepted");
+            io::stdout().flush()?;
+            accepted = true;
+        }
+        while let Some(record) = server.pop() {
+            let seq = match record.sequence {
+                Some(n) => n as i32,
+                None => -1,
+            };
+            assert_eq!(record.unordered, seq == -1);
+            let mut hex = String::new();
+            for byte in record.payload {
+                hex.push_str(&format!("{:02x}", byte));
+            }
+            println!("{} {} {} {}", record.stream, seq, record.ppid, hex);
+        }
+    }
+    assert!(!server.endpoint().failed());
+    println!("eof");
+    Ok(())
+}
+
+fn wait_for_receiver() -> io::Result<()> {
+    let mut line = String::new();
+    io::stdin().read_line(&mut line)?;
+    assert_eq!(line.trim(), "go");
+    Ok(())
+}
+
+fn send(scenario: &str) -> io::Result<()> {
+    let socket = UdpSocket::bind(CLIENT)?;
+    socket.connect(SERVER)?;
+    socket.set_read_timeout(Some(Duration::from_millis(20)))?;
+    let mut client = Endpoint::new(29050, 29051, 4, 1)?;
+    let start = Instant::now();
+    assert!(client.open(0));
+    let mut payload = Vec::new();
+    for i in 0..4097 { payload.push((i % 251) as u8); }
+    let mut sent = 0;
+    let mut applied = scenario == "clean";
+    let mut held: Option<Vec<u8>> = None;
+    let mut echoes = 0;
+    let mut buffer = vec![0; 65536];
+    loop {
+        let now = start.elapsed().as_millis() as u64;
+        assert!(now < 12000, "timeout, state {} after {} sends", client.state(), sent);
+        client.tick(now);
+        if scenario == "post-accept" && applied && echoes >= 3 && !client.established()
+            && sent == 0 && now >= 4500 {
+            // Distinguish two actual retries without another ACK from an
+            // infrastructure timeout. The driver reports this as a mismatch.
+            assert!(!client.failed() && client.state() == 2); // COOKIE-ECHOED
+            println!("no-cookie-ack");
+            return Ok(());
+        }
+        // One record outstanding at a time, so even the unordered send has
+        // an unambiguous position across stacks. Close with DATA outstanding.
+        if client.established() && !client.busy() {
+            if sent == 0 {
+                if scenario == "cookie-loss" || scenario == "post-accept" {
+                    assert!(echoes >= 2);
+                }
+                println!("established");
+                io::stdout().flush()?;
+                wait_for_receiver()?;
+            }
+            match sent {
+                0 => assert!(client.send(now, 1, 0x01020304, false, None, b"first")),
+                1 => assert!(client.send(now, 0, 0x89abcdef, true, None, b"unordered")),
+                2 => {
+                    assert!(client.send(now, 1, 0x10203040, false, None, &payload));
+                    assert!(client.unconfirmed_chunks() >= 2);
+                    assert!(client.shutdown(now));
+                }
+                _ => panic!("unexpected send"),
+            }
+            sent += 1;
+        }
+        while let Some(d) = client.take_packet() {
+            let chunk = d.bytes[12];
+            if chunk == 10 { echoes += 1; }
+            if !applied && chunk == 7 && scenario == "shutdown-loss" {
+                applied = true;
+                continue;
+            }
+            if !applied && chunk == 0 && sent == 3 {
+                if scenario == "duplicate" {
+                    assert_eq!(socket.send(&d.bytes)?, d.bytes.len());
+                    applied = true;
+                } else if scenario == "reordered" || scenario == "fragment-loss" {
+                    if let Some(first) = &held {
+                        if scenario == "reordered" {
+                            assert_ne!(&first[16..20], &d.bytes[16..20]);
+                            assert_eq!(socket.send(&d.bytes)?, d.bytes.len());
+                            assert_eq!(socket.send(first)?, first.len());
+                            applied = true;
+                            continue;
+                        }
+                        // Only credit loss recovery for an actual retry of the missing TSN.
+                        if first[16..20] == d.bytes[16..20] {
+                            assert_eq!(first, &d.bytes);
+                            applied = true;
+                        }
+                    } else {
+                        held = Some(d.bytes);
+                        continue;
+                    }
+                }
+            }
+            assert_eq!(socket.send(&d.bytes)?, d.bytes.len());
+        }
+        if client.finished() { break; }
+        match socket.recv(&mut buffer) {
+            Ok(n) => {
+                if !applied && (scenario == "cookie-loss" || scenario == "post-accept")
+                    && n >= 16 && buffer[12] == 11 {
+                    if scenario == "post-accept" { wait_for_receiver()?; }
+                    applied = true;
+                    continue;
+                }
+                client.input(&buffer[..n], 0, start.elapsed().as_millis() as u64);
+            }
+            Err(e) => if !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut
+                                  | ErrorKind::Interrupted) { return Err(e); },
+        }
+    }
+    assert!(applied && sent == 3 && !client.failed());
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
+    let role = std::env::args().nth(1).unwrap();
+    if role == "receive" { receive() } else { send(&role) }
+}
