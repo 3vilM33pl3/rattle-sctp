@@ -128,3 +128,38 @@ theorem passiveOpen : replay [(validEcho, false)] = established := rfl
 /-- info: 'passiveOpen' does not depend on any axioms -/
 #guard_msgs in
 #print axioms passiveOpen
+
+-- Internal codes shared with sctp_association::transition, not wire chunk
+-- types. All unassigned event codes map to a single ignored event.
+def stateCode : State → Nat
+  | .closed => 0
+  | .waiting => 1
+  | .echoed => 2
+  | .established => 3
+  | .pending => 4
+  | .sent => 5
+  | .received => 6
+  | .ackSent => 7
+
+def eventOfCode : Nat → Event
+  | 1 => .request
+  | 2 => .init
+  | 3 => .initAck
+  | 4 => .validEcho
+  | 5 => .cookieAck
+  | 6 => .close
+  | 7 => .drained
+  | 8 => .shutdown
+  | 9 => .shutdownAck
+  | 10 => .complete
+  | 11 => .abort
+  | 12 => .timeout
+  | 13 => .giveUp
+  | _ => .other
+
+def main : IO Unit := do
+  for s in [closed, waiting, echoed, established, pending, sent, received, ackSent] do
+    for code in [:256] do
+      for busy in [false, true] do
+        let next := step s (eventOfCode code) busy
+        IO.println s!"{stateCode s} {code} {busy.toNat} {stateCode next}"
