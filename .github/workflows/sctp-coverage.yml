@@ -48,3 +48,15 @@ jobs:
           for crate in sctp sctp_association sctp_control sctp_delivery sctp_transport sctp_window sctp_exchange sctp_path sctp_engine sctp_lifecycle; do
             (cd "rattle/library/$crate" && "$checker" check --no-cache specs)
           done
+      - name: Check the assurance runners and reject SCTP model mutations
+        run: |
+          dir=rattle/tests/library/net/assurance
+          python3 -B -m unittest discover -s "$dir"
+          python3 "$dir/mutations.py" --antt "$PWD/antt/target/release/antt"
+      - name: Prove the independent Lean model and check every transition in AnTT
+        run: |
+          dir=rattle/tests/library/net/assurance
+          sudo apt-get update -qq
+          sudo apt-get install -y elan
+          elan toolchain install "$(cat "$dir/lean/lean-toolchain")"
+          python3 "$dir/crosscheck.py" --antt "$PWD/antt/target/release/antt"
