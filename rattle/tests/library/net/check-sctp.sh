@@ -4,19 +4,22 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: $0 [--udp] [--nat] [--rust-stage1 PATH] [--go-root PATH]"
+    echo "Usage: $0 [--udp] [--nat] [--assurance] [--rust-stage1 PATH] [--go-root PATH]"
+    echo "  --assurance         add proof mutations and Lean comparison, plus differential runs with both peers"
     echo "  --udp               observe SCTP over UDP in a private Linux network namespace"
     echo "  --nat               exercise port rebinding through an isolated Linux nftables router"
     echo "  --go-root PATH      also run the user-space engine against Rust and Go (requires --rust-stage1)"
     echo "  --rust-stage1 PATH  exchange records with a rust-sctp peer built by PATH/bin/rustc"
 }
 
+assurance=false
 udp=false
 nat=false
 stage=
 go_root=
 while (($#)); do
     case "$1" in
+        --assurance) assurance=true ;;
         --udp) udp=true ;;
         --nat) nat=true ;;
         --go-root)
@@ -89,4 +92,10 @@ if [[ -n $go_root ]]; then
     dir=tests/library/net/sctp_engine_peer
     bazel build --define checked=off "//$dir"
     "$dir/peers.sh" "bazel-bin/$dir/sctp_engine_peer" "$stage" "$go_root"
+fi
+
+if "$assurance"; then
+    args=()
+    if [[ -n $go_root ]]; then args=(--rust-stage1 "$stage" --go-root "$go_root"); fi
+    tests/library/net/assurance/run.sh "${args[@]}"
 fi
