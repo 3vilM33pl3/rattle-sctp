@@ -14,7 +14,7 @@ A **mutation** is a small, intentional change to the code or a mathematical rule
 
 Try accepting COOKIE ACK one step too early. There are two places to make this mistake.
 
-* **Change the implementation.** The [Rattle function `opening`](../library/sctp_association/src/lib.rt#L41-L57) promises to return the state given by the [mathematical rule](../library/sctp_association/specs/Lib.antt#L14-L19). If the function accepts the early reply, it returns ESTABLISHED where the rule says COOKIE-WAIT. The Rattle build must reject the changed function's contract.
+* **Change the implementation.** The [Rattle function `opening`](../library/sctp_association/src/lib.rt#L41-L57) promises to return the state given by the [mathematical rule](../library/sctp_association/specs/Lib.antt#L14-L19). If the function accepts the early reply, it returns ESTABLISHED where the rule says COOKIE-WAIT. The [implementation test](../tests/library/net/assurance/implementation.py) builds a temporary copy of the association library inside the Bazel workspace, edits only the executable guard and checks for state 1 and event 5 in the diagnostic. The Rattle build must reject the changed function's contract.
 * **Change the mathematical rule.** The [`established_entry` proof](../library/sctp_association/specs/Lib.antt#L95-L97) says how an endpoint can enter ESTABLISHED. The new rule violates that statement. AnTT can exhibit a counterexample with state 1 (COOKIE-WAIT), event 5 (COOKIE ACK) and no outstanding DATA. The [history proof](../library/sctp_association/specs/Lib.antt#L135-L157) needs this lemma, so it can no longer be checked either. A skipped dependent proof does not count as a separate catch.
 
 The [AnTT runner](../tests/library/net/assurance/mutations.py) checks an unchanged copy of each model, then starts each mutation from the original definition and keeps the theorem statements fixed. It disables the proof cache and inspects AnTT's structured report. A mutation that slips through, a syntax error, a timeout or a different failing lemma makes the test fail.
@@ -89,6 +89,23 @@ The [comparator](../tests/library/net/assurance/differential/compare.py) checks 
 
 The sender waits for each preceding message to be acknowledged. This gives the unordered record a predictable place in this test. SCTP does not guarantee a total order across streams. The tests compare application results under selected faults. They do not require identical packet bytes across associations, measure timing conformance or cover every loss pattern.
 
+### A lost COOKIE ACK after accept
+
+A seventh scenario changes just when the Linux application accepts the connection. In the normal `cookie-loss` test the sender receives the replacement COOKIE ACK before the application calls `accept()`. In `post-accept`, the [driver](../tests/library/net/assurance/differential/scenario.py) waits for the application to confirm that `accept()` has returned before allowing the sender to retry. The Rattle receiver reports reaching ESTABLISHED in place of an accept call.
+
+On Linux `7.3.6-17-omarchy` all four receivers completed the first six scenarios. In the seventh, Rattle completed the exchange. With each Linux-backed receiver the sender remained in COOKIE-ECHOED after sending at least two retries and waiting at least 4.5 seconds from the start. The receiving process was still running. This is a bounded observation on this kernel with UDP encapsulation. It does not identify the cause or establish that other kernels behave the same way.
+
+[Section 5.2.4, case D](https://www.rfc-editor.org/rfc/rfc9260.html#section-5.2.4-8.4.1) recommends acknowledging a duplicate COOKIE ECHO when both tags match. The earlier handshake theorem concerns the evidence required to enter ESTABLISHED. It says nothing about how quickly a peer will answer a retransmission.
+
+The standard run prints `DIFFERENCE` for this specific split and leaves it visible without failing the other checks. Complete recovery by all four passes. A process failure, test timeout, corrupted record, failure of Rattle to recover or disagreement among the three Linux receivers fails the run. For a strict check that also fails on the observed difference, run the following from `rattle/` after setting up the tools below.
+
+```sh
+d=tests/library/net/assurance/differential
+bazel build --define checked=off "//$d"
+"$d/run.sh" --post-accept "bazel-bin/$d/differential" \
+  ../../rust-sctp/build/host/stage1 ../../go-sctp
+```
+
 ## Run the checks
 
 Start in `rattle/` on x86-64 Linux after [bootstrapping Rattle](SCTP.md#bootstrap-from-scratch). Use Python 3.10 or later and [Elan](https://github.com/leanprover/elan) with the [pinned Lean version](../tests/library/net/assurance/lean/lean-toolchain). Lean needs only its own distribution.
@@ -106,6 +123,9 @@ This runs the proof checks and the compiled comparison without external SCTP pee
 # Print the solver's counterexamples for the eight AnTT model changes.
 python3 "$dir/mutations.py" --verbose
 
+# Mutate only the Rattle code with the mathematical rule unchanged.
+python3 "$dir/implementation.py"
+
 # Check Lean alone and print its table.
 "$dir/lean/run.sh"
 
@@ -115,7 +135,7 @@ bazel build --define checked=off "//$dir/transitions"
 python3 "$dir/crosscheck.py" --binary "bazel-bin/$dir/transitions/transitions"
 ```
 
-To include all 24 receiver runs, supply both the [rust-sctp](https://github.com/3vilM33pl3/rust-sctp) stage-1 compiler and [go-sctp](https://github.com/3vilM33pl3/go-sctp) toolchain. The examples assume sibling checkouts. This also requires a C compiler, Linux SCTP headers, kernel SCTP with UDP encapsulation, `ip`, `timeout` and permission to create user and network namespaces with `unshare`. The test sets the kernel's UDP port inside the temporary namespace only.
+To include the 24 main receiver runs and the four post-accept observations, supply both the [rust-sctp](https://github.com/3vilM33pl3/rust-sctp) stage-1 compiler and [go-sctp](https://github.com/3vilM33pl3/go-sctp) toolchain. The examples assume sibling checkouts. This also requires a C compiler, Linux SCTP headers, kernel SCTP with UDP encapsulation, `ip`, `timeout` and permission to create user and network namespaces with `unshare`. The test sets the kernel's UDP port inside the temporary namespace only.
 
 ```sh
 "$dir/run.sh" --rust-stage1 ../../rust-sctp/build/host/stage1 --go-root ../../go-sctp
@@ -127,3 +147,7 @@ Alternatively, include these checks in the [existing SCTP suite](../tests/librar
 tests/library/net/check-sctp.sh --assurance \
   --rust-stage1 ../../rust-sctp/build/host/stage1 --go-root ../../go-sctp
 ```
+
+### What runs on GitHub
+
+The [SCTP workflow](../../.github/workflows/sctp-coverage.yml) runs the comparison and mutation runner tests, checks the eight mathematical mutations and compares Lean with AnTT. The compiled comparison, implementation mutation and network exchanges need the bootstrapped Rattle toolchain or local peer setup described above. They run through the local scripts.

@@ -19,6 +19,7 @@ The native socket API adapts [3vilM33pl3/rust-sctp at `b81351507`](https://githu
 | [Two isolated links](SCTP_ENGINE.md#test-failover-on-two-isolated-links) | User-space engine over UDP, primary link taken down and restored | Separate Rattle process in a second network namespace |
 | [UDP port rebinding through Linux NAT](SCTP_MOBILITY.md#test-rebinding-through-linux-nat) | User-space engine behind an isolated nftables router | Separate Rattle process in a third network namespace |
 | [Failover and 16 KiB loss recovery](SCTP_ENGINE.md#test-loss-recovery-against-linux-sctp) | User-space engine over ordinary UDP | Rust and Go servers, both using Linux SCTP with UDP encapsulation |
+| [Four-receiver comparison](SCTP_ASSURANCE.md#compare-four-receivers) | User-space sender over UDP | Rattle user-space receiver and three Linux SCTP receivers through C, Rust and Go |
 | [Native interoperation](../tests/library/net/sctp_interop/run.sh) | Native Linux SCTP socket | Rust server using Linux SCTP |
 
 ## Bootstrap from scratch
@@ -66,12 +67,14 @@ The unified entry point requires Python 3.9 or newer for the [RFC matrix check](
 tests/library/net/check-sctp.sh
 tests/library/net/check-sctp.sh --udp
 tests/library/net/check-sctp.sh --nat
+tests/library/net/check-sctp.sh --assurance
 tests/library/net/check-sctp.sh --rust-stage1 /path/to/rust-sctp/build/host/stage1
 tests/library/net/check-sctp.sh --udp --rust-stage1 /path/to/rust-sctp/build/host/stage1 --go-root /path/to/go-sctp
 ```
 
 Use either `--udp` or `--nat` independently, or combine them in one run.
 
+* `--assurance` adds the [proof mutations and Lean 4 comparison](SCTP_ASSURANCE.md#run-the-checks). With both peer paths it also runs the [four-receiver comparison](SCTP_ASSURANCE.md#compare-four-receivers), including the [post-accept observation](SCTP_ASSURANCE.md#a-lost-cookie-ack-after-accept).
 * `--udp` runs the native UDP encapsulation fixture and the [two-link user-space failover test](SCTP_ENGINE.md#test-failover-on-two-isolated-links) in isolated network namespaces.
 * `--nat` exercises [a UDP port change through a Linux nftables router](SCTP_MOBILITY.md#test-rebinding-through-linux-nat). To run just this check, use `tests/library/net/sctp_nat/run.sh`.
 * `--rust-stage1 PATH` builds and runs the native Rust interoperation peer with `PATH/bin/rustc`. Supplying both `--rust-stage1` and `--go-root` adds [failover and 16 KiB loss recovery](SCTP_ENGINE.md#test-loss-recovery-against-linux-sctp) against the Rust and Go peers.
