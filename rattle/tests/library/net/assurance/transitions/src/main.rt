@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: Apache-2.0
+//! RFC 9260 §4. Call the same transition function used by a live Machine.
+//! Enumerate internal event bytes, not wire chunk types.
+#![dialect(Rust)]
+
+fn main() {
+    for state in 0u8..8 {
+        for event in 0u16..256 {
+            for busy in 0u8..2 {
+                let next = sctp_association::transition(state, event as u8, busy != 0);
+                println!("{} {} {} {}", state, event, busy, next);
+            }
+        }
+    }
+}
